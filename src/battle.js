@@ -34,7 +34,8 @@
       stage, era: era.id, diff, stageScale,
       running: true, ended: false, result: null,
       time: 0, meat: Math.min(maxMeat, 4), maxMeat, armyCap,
-      meatRate: (0.62 + (s.base.meatRegen || 0) * 0.05) * (1 + (s.base.meatRegen || 0) * 0.08) * bonuses().meatMul,
+      // Base regen 0.62/s +8% per level (additive percentage), matching "+8% / lvl" description
+      meatRate: 0.62 * (1 + (s.base.meatRegen || 0) * 0.08) * bonuses().meatMul,
       coinCollected: 0, coinsEarned: 0,
       playerBaseHp: baseHp, playerBaseMax: baseHp,
       enemyBaseHp: enemyBaseHp, enemyBaseMax: enemyBaseHp,
@@ -58,10 +59,15 @@
   function makeUnit(def, side, x, extra) {
     const s = G.save;
     const bn = bonuses();
-    const lvl = 1 + (s.base.spawnLvl || 0) * 0.12;
+    const isAlly = side === 'left';
+    // spawnLvl upgrades apply ONLY to player units; diff (evolution multiplier) scales both armies
+    // so evolving is real progression rather than a one-sided enemy buff.
+    const lvl = isAlly ? 1 + (s.base.spawnLvl || 0) * 0.12 : 1;
     const eraMul = 1 + G.battle.era * 0.15;
-    const hp = Math.round(def.hp * lvl * (side === 'left' ? bn.healthMul : G.battle.stageScale * 0.72 * G.battle.diff * eraMul));
-    const dmg = def.dmg * lvl * (side === 'left' ? bn.damageMul : G.battle.stageScale * 0.62 * G.battle.diff * eraMul);
+    const hpMul = isAlly ? lvl * bn.healthMul * G.battle.diff : G.battle.stageScale * 0.72 * G.battle.diff * eraMul;
+    const dmgMul = isAlly ? lvl * bn.damageMul * G.battle.diff : G.battle.stageScale * 0.62 * G.battle.diff * eraMul;
+    const hp = Math.round(def.hp * hpMul);
+    const dmg = def.dmg * dmgMul;
     return Object.assign({
       uid: Math.random(),
       id: def.id || def.name,
@@ -138,7 +144,8 @@
 
   function damageUnit(u, amount, fromSide, isCrit) {
     if (u.dead || amount <= 0) return;
-    const armor = fromSide === 'left' ? bonuses().armor : 0;
+    // Armor reduces damage taken by the player's OWN units (u.side === 'left'), never enemy units.
+    const armor = u.side === 'left' ? bonuses().armor : 0;
     const final = Math.max(1, Math.round(amount * (1 - armor)));
     u.hp -= final;
     u.hurt = 0.22;
@@ -193,7 +200,8 @@
     if (isBoss) {
       const bossDef = ENEMY_TYPES.find(e => e.name === 'Boss');
       const boss = makeUnit(bossDef, 'right', RIGHT_BASE_X - 24);
-      boss.hp = Math.round(boss.hp * (1 + bt.stage * 0.14) * bt.diff);
+      // makeUnit already applied stageScale & diff; apply only the boss stage bonus here (no diff^2)
+      boss.hp = Math.round(boss.hp * (1 + bt.stage * 0.14));
       boss.maxHp = boss.hp;
       bt.enemies.push(boss);
       addFloater('BOSS!', 180, 230, C.red, 22, -8);
@@ -221,7 +229,7 @@
       const sx = u.x + (u.side === 'left' ? 16 : -16) * u.size;
       const sy = u.y - (u.flying ? 62 : 32) * u.size;
       const tx = isBase ? (u.side === 'left' ? RIGHT_BASE_X : LEFT_BASE_X) : target.x;
-      const ty = isBase ? GROUND - 25 : target.y - 30 * target.size;
+      const ty = isBase ? GROUND - 25 : GROUND - (target.flying ? 52 : 30) * target.size;
       bt.shots.push({
         x: sx, y: sy, tx, ty, target, isBase, dmg, crit,
         side: u.side, splash: u.splash, speed: u.weapon === 'bow' ? 290 : 530,
@@ -302,7 +310,7 @@
             if (r < hpr && Math.abs(a.x - u.x) < u.healRange) { hpr = r; hurt = a; }
           }
           if (hurt) {
-            hurt.hp = Math.min(hurt.maxHp, hurt.hp + u.heal * (1 + (G.save.base.spawnLvl || 0) * 0.1));
+            hurt.hp = Math.min(hurt.maxHp, hurt.hp + u.heal * (1 + (G.save.base.spawnLvl || 0) * 0.1) * (u.side === 'left' ? bt.diff : 1));
             u.atkTimer = u.cd; u.action = 'attack'; u.attackT = 0.01;
             addFloater('+' + u.heal, hurt.x, hurt.y - 55, C.green, 12);
             addParticles(hurt.x, hurt.y - 30, C.green, 5, 0.8);
@@ -327,13 +335,21 @@
     bt.allies = bt.allies.filter(u => !u.dead || u.deadT < 1.4);
     bt.enemies = bt.enemies.filter(u => !u.dead || u.deadT < 1.4);
 
-    // projectiles
+    // projectiles (home onto live targets; expire harmlessly if they time out mid-flight)
     for (const p of bt.shots) {
       p.life -= dt;
+      if (!p.isBase && p.target && !p.target.dead) {
+        p.tx = p.target.x;
+        p.ty = GROUND - (p.target.flying ? 52 : 30) * p.target.size;
+      }
       const dx = p.tx - p.x, dy = p.ty - p.y;
       const dist = Math.hypot(dx, dy);
       const step = p.speed * dt;
-      if (dist <= step || p.life <= 0) {
+      if (p.life <= 0 && dist > step) {
+        addParticles(p.x, p.y, C.pencil, 2, 0.4);
+        p.done = true;
+      } else if (dist <= step) {
+        p.x = p.tx; p.y = p.ty;
         if (p.isBase) damageBase(p.side === 'left' ? 'right' : 'left', p.dmg);
         else if (p.target && !p.target.dead) {
           damageUnit(p.target, p.dmg, p.side, p.crit);
@@ -681,7 +697,8 @@
         D.iconMeat(ctx, x + cw / 2 - 14, BAR_Y + 28, 8);
         D.txt(ctx, String(def.cost), x + cw / 2 + 4, BAR_Y + 28, 14, afford ? '#FFFFFF' : '#F3B8B2', 'left', '700');
       }
-      if (afford) G.hits.push({ x, y, w: cw, h: H - y, fn: () => { bt.selectedCard = i; spawnPlayer(i); } });
+      // Clickable region covers card art + meat cost label, and stops above MENU / bottom edge
+      if (afford) G.hits.push({ x, y, w: cw, h: (BAR_Y + 40) - y, fn: () => { bt.selectedCard = i; spawnPlayer(i); } });
     }
     // pause / home button bottom-left
     D.blueButton(ctx, 8, BAR_Y + 46, 46, 26, 'MENU', { size: 9, fill: '#0A6466', border: '#084F51' });

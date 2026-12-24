@@ -1,6 +1,6 @@
 {
   "name": "evolve-or-die",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "Evolve or Die: Warrior Battle — HTML5 Canvas stickman army evolution game for Android & desktop",
   "type": "module",

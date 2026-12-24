@@ -3,9 +3,10 @@
    1. dist/evolve-or-die.html  — single self-contained offline HTML5 file (ideal for Android)
    2. dist/web/                — multi-file site for static hosting (GitHub Pages, etc.) */
 import { readFile, writeFile, mkdir, copyFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = resolve(import.meta.dirname, '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const web = join(dist, 'web');

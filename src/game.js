@@ -65,9 +65,14 @@
     const canClaimDaily = !s.dailyClaimed || Object.keys(s.dailyClaimed).length < EOD.DAILY_DEFS.length;
     let upgradeable = false;
     for (const k in s.cards) {
-      if (s.cards[k] && s.cards[k].owned && s.cards[k].level * 20 <= s.gems) upgradeable = true;
+      if (s.cards[k] && s.cards[k].owned && s.cards[k].level < EOD.CARD_MAX && s.cards[k].level * 20 <= s.gems) upgradeable = true;
     }
-    return { shop: canClaimDaily, mobs: s.coins >= EOD.evolveCost(), cards: upgradeable, evolution: true };
+    return {
+      shop: canClaimDaily,
+      mobs: s.coins >= EOD.evolveCost(),
+      cards: upgradeable,
+      evolution: s.era < EOD.ERAS.length - 1
+    };
   }
 
   /* ---------- SHARED WIDGETS ---------- */
@@ -148,12 +153,15 @@
     if (!spin) hit(104, 372 + sy, 152, 28, () => {
       if (!freeSpin && G.save.gems < 100) { toast('Need 100 gems'); SFX.error(); return; }
       if (!freeSpin) G.save.gems -= 100;
-      EOD.save(G.save);
       const prizeIndex = Math.floor(Math.random() * 8);
+      // Grant atomically at spin start and persist BEFORE animation begins, so closing the app mid-spin
+      // never loses gems or duplicates the free daily spin.
+      grantWheelPrize(prizeIndex);
+      G.save.wheelDay = EOD.todayKey();
+      EOD.save(G.save);
       // target angle so chosen prize lands at top (-PI/2)
       const target = -(prizeIndex + 0.5) * Math.PI / 4 + Math.PI * 2 * 5;
-      G.wheel = { angle: 0, start: 0, target, t: 0, dur: 2.6, prize: prizeIndex, paid: !freeSpin };
-      G.save.wheelDay = EOD.todayKey();
+      G.wheel = { angle: 0, start: 0, target, t: 0, dur: 2.6, prize: prizeIndex, granted: true };
       SFX.click();
     });
 
@@ -173,7 +181,7 @@
     hit(W - 88, 457 + sy, 84, 30, () => {
       if (G.save.coins < 500) { toast('Need 500 coins'); SFX.error(); return; }
       G.save.coins -= 500;
-      const owned = Object.keys(G.save.cards).filter(k => G.save.cards[k].owned && G.save.cards[k].level < 20);
+      const owned = Object.keys(G.save.cards).filter(k => G.save.cards[k] && G.save.cards[k].owned && G.save.cards[k].level < EOD.CARD_MAX);
       if (owned.length) {
         const k = owned[Math.floor(Math.random() * owned.length)];
         G.save.cards[k].level++;
@@ -248,7 +256,9 @@
 
   function renderBase(ctx, sy) {
     const s = G.save;
-    D.txt(ctx, 'Spawn units lvl ' + ((s.base.spawnLvl || 0) + 1) + '/31', 20, 96 + sy, 12, C.blue, 'left', '700');
+    const spDef = EOD.BASE_UPGRADES.find(u => u.id === 'spawnLvl');
+    const spLvl = Math.min(spDef.max, s.base.spawnLvl || 0);
+    D.txt(ctx, 'Spawn units lvl ' + spLvl + '/' + spDef.max, 20, 96 + sy, 12, C.blue, 'left', '700');
     D.txt(ctx, 'Coins x' + (1 + (s.base.coinBoost || 0) * 0.1).toFixed(1), W - 20, 96 + sy, 12, C.goldDark, 'right', '700');
     EOD.BASE_UPGRADES.forEach((u, i) => {
       const y = 110 + i * 74 + sy;
@@ -351,9 +361,10 @@
       D.txt(ctx, 'Endless difficulty: x' + EOD.difficultyMult(), W / 2, yFig + 174, 11, C.pencilDark, 'center', '600');
     } else {
       const cost = EOD.evolveCost();
+      const nextDiff = (EOD.difficultyMult() * 1.73).toFixed(2);
       D.coinButton(ctx, 88, yFig + 112, 184, 44, cost, { size: 17 });
       hit(88, yFig + 112, 184, 44, () => {
-        modal('EVOLVE?', 'Evolve to ' + next.name + '?\nDifficulty will become x' + (EOD.difficultyMult() * 1.73).toFixed(2) + '.\nCoins, Base upgrades, Mobs and Cards reset. Gems are kept.', [
+        modal('EVOLVE?', 'Evolve to ' + next.name + '?\nEnemy difficulty & your army power x' + nextDiff + '\nCoins, upgrades, Mobs & Cards reset.', [
           { label: 'CANCEL', fn: () => { G.modal = null; SFX.click(); } },
           { label: 'EVOLVE', fn: () => doEvolve(cost) }
         ]);
@@ -370,8 +381,21 @@
     s.evolution++;
     s.stage = (s.era) * 6 + 1;
     s.base = {};
-    s.mobs = EOD.UNITS.filter(u => u.era <= s.era).slice(0, Math.min(4, 2 + s.era)).map(u => u.id);
-    s.deck = s.mobs.slice(0, 3);
+    // Grant current-era warriors first (true to "Evolve to unlock better units"), then lower eras as filler
+    const pool = EOD.UNITS.filter(u => u.era <= s.era)
+      .slice()
+      .sort((a, b) => (b.era - a.era) || (a.unlock - b.unlock));
+    const picked = [];
+    for (const u of pool) {
+      if (picked.length >= 4) break;
+      picked.push(u.id);
+    }
+    for (const id of EOD.STARTER_MOBS) {
+      if (picked.length >= 3) break;
+      if (picked.indexOf(id) < 0) picked.push(id);
+    }
+    s.mobs = picked.slice();
+    s.deck = picked.slice(0, 3);
     s.cards = { health: { owned: true, level: 1, equipped: true }, damage: { owned: true, level: 1, equipped: true } };
     s.slots = ['health', 'damage', null, null];
     s.slotUnlocks = 2;
@@ -453,13 +477,15 @@
     D.txt(ctx, def.name, 44, py + 26, 17, C.blue, 'left', '700');
     D.txt(ctx, def.format(inst.level * def.perLevel), 24, py + 50, 11, C.ink, 'left', '600');
     D.txt(ctx, 'Level ' + inst.level, W - 26, py + 26, 12, C.ink, 'right', '700');
-    D.txt(ctx, 'Upgrade', 24, py + 72, 10, C.pencilDark, 'left', '600');
+    D.txt(ctx, inst.level >= EOD.CARD_MAX ? 'Max level' : 'Upgrade', 24, py + 72, 10, C.pencilDark, 'left', '600');
     ctx.fillStyle = C.ink; ctx.fillRect(76, py + 72, 118, 2);
-    D.txt(ctx, '+' + (inst.level * def.perLevel) + '  →  +' + ((inst.level + 1) * def.perLevel), 198, py + 72, 11, C.green, 'left', '700');
+    if (inst.level < EOD.CARD_MAX) {
+      D.txt(ctx, '+' + (inst.level * def.perLevel) + '  →  +' + ((inst.level + 1) * def.perLevel), 198, py + 72, 11, C.green, 'left', '700');
+    }
     const upCost = inst.level * 20;
     D.purpleUpgradeButton(ctx, W - 92, py + 58, 78, 34, upCost);
-    if (inst.owned) hit(W - 92, py + 58, 78, 34, () => {
-      if (inst.level >= 20) { toast('Max level'); return; }
+    if (inst.owned && inst.level < EOD.CARD_MAX) hit(W - 92, py + 58, 78, 34, () => {
+      if (inst.level >= EOD.CARD_MAX) { toast('Max level'); return; }
       if (s.gems < upCost) { toast('Need ' + upCost + ' gems'); SFX.error(); return; }
       s.gems -= upCost; inst.level++; EOD.save(s); SFX.upgrade(); toast(def.name + ' Lv.' + inst.level);
     });
@@ -478,7 +504,7 @@
       if (equipped) {
         D.circle(ctx, x + 88, y + 82, 10, C.blue, 1.5, C.blue, 1250 + i);
         D.poly(ctx, [[x + 83, y + 82], [x + 87, y + 86], [x + 93, y + 78]], '#FFFFFF', 2, 1251 + i, 0.2);
-        if (s.gems >= ci.level * 20) D.drawCardIcon(ctx, 'up', x + 88, y + 10, 18, C.green);
+        if (ci.level < EOD.CARD_MAX && s.gems >= ci.level * 20) D.drawCardIcon(ctx, 'up', x + 88, y + 10, 18, C.green);
         D.txt(ctx, 'Equipped', x + 48, y + 104, 11, C.blue, 'center', '700');
       } else if (ci.owned) {
         D.blueButton(ctx, x + 8, y + 96, 80, 26, 'Equip', { size: 12 });
@@ -651,11 +677,32 @@
     ctx.restore();
   }
 
+  function grantWheelPrize(prizeIndex) {
+    const pr = EOD.WHEEL_PRIZES[prizeIndex];
+    if (!pr) return;
+    if (pr.coins) { G.save.coins += pr.coins; G.save.stats.coinsCollected += pr.coins; }
+    if (pr.gems) G.save.gems += pr.gems;
+    if (pr.card) {
+      const owned = Object.keys(G.save.cards).filter(k =>
+        G.save.cards[k] && G.save.cards[k].owned && G.save.cards[k].level < EOD.CARD_MAX);
+      if (owned.length) {
+        const k = owned[Math.floor(Math.random() * owned.length)];
+        G.save.cards[k].level = Math.min(EOD.CARD_MAX, G.save.cards[k].level + 1);
+      } else {
+        // All cards maxed: compensate with gems instead of exceeding the level cap
+        G.save.gems += 20;
+      }
+    }
+  }
+
   /* ---------- UPDATE ---------- */
   function update(dt) {
     G.time += dt;
     if (G.toast) G.toast.life -= dt;
     if (G.screen === 'battle' && !G.result && !G.modal) B.update(dt);
+    // Periodic autosave (every 5s) so mid-battle progress survives unexpected tab/process kills
+    G.saveTimer = (G.saveTimer || 0) + dt;
+    if (G.saveTimer >= 5) { G.saveTimer = 0; EOD.save(G.save); }
     if (G.wheel) {
       const w = G.wheel;
       w.t += dt;
@@ -665,15 +712,12 @@
       if (Math.random() < 0.2) SFX.wheel();
       if (p >= 1) {
         const pr = EOD.WHEEL_PRIZES[w.prize];
-        if (pr.coins) { G.save.coins += pr.coins; G.save.stats.coinsCollected += pr.coins; }
-        if (pr.gems) G.save.gems += pr.gems;
-        if (pr.card) {
-          const owned = Object.keys(G.save.cards).filter(k => G.save.cards[k].owned);
-          if (owned.length) G.save.cards[owned[Math.floor(Math.random() * owned.length)]].level++;
+        // Prize was already granted & saved at spin start; never grant twice here.
+        if (pr) {
+          EOD.save(G.save);
+          SFX.coin(); SFX.gem();
+          toast('Won: ' + pr.label + '!');
         }
-        EOD.save(G.save);
-        SFX.coin(); SFX.gem();
-        toast('Won: ' + pr.label + '!');
         G.wheel = null;
       }
     }
@@ -703,15 +747,19 @@
     if (G.screen === 'battle') {
       B.render(ctx);
       D.header(ctx, 'Battle', true);
-      // home / settings from battle header
+      // home button from battle header
       hit(4, 0, 30, 40, () => { switchScreen('mobs'); G.subTab = 'base'; });
-      hit(326, 0, 34, 40, () => switchScreen('settings'));
     } else if (G.screen === 'shop') renderShop(ctx);
     else if (G.screen === 'daily') renderDaily(ctx);
     else if (G.screen === 'mobs') renderMobsScreen(ctx);
     else if (G.screen === 'cards') renderCards(ctx);
     else if (G.screen === 'levels') renderLevels(ctx);
     else if (G.screen === 'settings') renderSettings(ctx);
+
+    // Settings gear is drawn by D.header on every screen -> make it functional everywhere
+    if (G.screen !== 'settings' && G.screen !== 'result' && !G.modal && !G.result) {
+      hit(324, 0, 36, 40, () => switchScreen('settings'));
+    }
 
     if (G.result) renderResult(ctx);
     renderModal(ctx);

@@ -6,7 +6,7 @@ on:
       version_name:
         description: 'Version name shown in Android settings'
         required: false
-        default: '2.0.0'
+        default: '2.1.0'
   push:
     tags:
       - 'v*'
@@ -57,6 +57,7 @@ jobs:
         run: |
           npm run build
           npm run verify
+          node tools/verify.mjs dist/web/index.html
 
       - name: Create Capacitor Android project
         run: |
@@ -99,7 +100,9 @@ jobs:
             -alias "$KEY_ALIAS" -noprompt
           echo "Signing key verified"
           echo "Keystore SHA256: $(sha256sum "$KS" | cut -d' ' -f1)"
-          echo "EOD_VERSION_NAME=${{ github.event.inputs.version_name || '2.0.0' }}" >> "$GITHUB_ENV"
+          VER="${{ github.event.inputs.version_name || '2.1.0' }}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then VER="${GITHUB_REF_NAME#v}"; fi
+          echo "EOD_VERSION_NAME=$VER" >> "$GITHUB_ENV"
           echo "EOD_VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
           python3 tools/configure_android.py
 

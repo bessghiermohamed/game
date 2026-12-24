@@ -58,6 +58,9 @@ var G = {};
   const W = 360;
   const H = 640;
   const SAVE_KEY = 'evolve_or_die_save_v1';
+  const CARD_MAX = 20;
+  const STARTER_MOBS = ['janitor', 'scrapper', 'caveman'];
+  const BASE_KEYS = ['spawnLvl', 'meatCap', 'meatRegen', 'coinBoost', 'baseHp', 'armyCap', 'superCharge'];
 
   const COLORS = {
     teal: '#0F7E80',
@@ -175,8 +178,8 @@ var G = {};
       evolution: 0,
       difficulty: 1,
       base: {},
-      mobs: ['janitor', 'scrapper'],
-      deck: ['janitor', 'scrapper', 'caveman'],
+      mobs: STARTER_MOBS.slice(),
+      deck: STARTER_MOBS.slice(),
       cards: {
         health: { owned: true, level: 1, equipped: true },
         damage: { owned: true, level: 1, equipped: true }
@@ -196,52 +199,152 @@ var G = {};
     };
   }
 
+  function isPlainObj(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v) &&
+      (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
+  }
+
   function load() {
-    let s = defaultSave();
+    const s = defaultSave();
+    let parsed = null;
     try {
       const raw = localStorage.getItem(SAVE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw);
-        s = Object.assign(s, parsed);
-        s.base = Object.assign({}, parsed.base || {});
-        s.cards = Object.assign({}, parsed.cards || {});
-        s.stats = Object.assign(s.stats, parsed.stats || {});
-        s.settings = Object.assign(s.settings, parsed.settings || {});
-        s.daily = Object.assign(s.daily, parsed.daily || {});
-        s.dailyClaimed = Object.assign({}, parsed.dailyClaimed || {});
-        s.mobs = Array.isArray(parsed.mobs) ? parsed.mobs : s.mobs;
-        s.deck = Array.isArray(parsed.deck) ? parsed.deck : s.deck;
-        s.slots = Array.isArray(parsed.slots) && parsed.slots.length === 4 ? parsed.slots : s.slots;
-        s.slotUnlocks = Math.max(2, Math.min(4, s.slotUnlocks || 2));
+        const p = JSON.parse(raw);
+        if (isPlainObj(p)) parsed = p;
       }
     } catch (e) { /* corrupt save -> defaults */ }
-    if (s.dailyDate !== todayKey()) {
-      s.dailyDate = todayKey();
-      s.daily = { win: 0, spawn: 0, kill: 0, power: 0, coins: 0 };
-      s.dailyClaimed = {};
-    }
-    // Normalise / sanitise loaded values (protects against corrupted or older saves)
+
+    // Merge ONLY whitelisted fields via Object.defineProperty-safe assignment.
+    // Never Object.assign onto defaults from untrusted JSON (__proto__ pollution, prototype replacement).
     const num = (v, lo, hi, def) => {
       const n = Number(v);
       return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def;
     };
-    s.coins = num(s.coins, 0, 1e12, 150);
-    s.gems = num(s.gems, 0, 1e9, 30);
-    s.stage = Math.floor(num(s.stage, 1, 999, 1));
-    s.era = Math.floor(num(s.era, 0, 4, 0));
-    s.evolution = Math.floor(num(s.evolution, 0, 50, 0));
-    s.slotUnlocks = Math.floor(num(s.slotUnlocks, 2, 4, 2));
-    s.settings.sfx = s.settings.sfx !== false;
-    s.settings.music = !!s.settings.music;
-    s.settings.shake = s.settings.shake !== false;
-    s.settings.tutorial = s.settings.tutorial !== false;
-    // Make sure deck contains only unlocked mobs and has 3 entries
-    s.mobs = s.mobs.filter(id => UNIT_BY_ID[id]);
-    if (!s.mobs.length) s.mobs = ['janitor', 'scrapper'];
-    s.deck = s.deck.filter(id => s.mobs.indexOf(id) >= 0);
-    for (const id of s.mobs) {
-      if (s.deck.length >= 3) break;
-      if (s.deck.indexOf(id) < 0) s.deck.push(id);
+    const int = (v, lo, hi, def) => Math.floor(num(v, lo, hi, def));
+    const setOwn = (obj, key, val) => {
+      Object.defineProperty(obj, key, { value: val, writable: true, enumerable: true, configurable: true });
+    };
+
+    if (parsed) {
+      // scalar fields
+      s.coins = num(parsed.coins, 0, 1e12, s.coins);
+      s.gems = num(parsed.gems, 0, 1e9, s.gems);
+      s.meat = num(parsed.meat, 0, 1e6, s.meat);
+      s.stage = int(parsed.stage, 1, 999, s.stage);
+      s.era = int(parsed.era, 0, 4, s.era);
+      s.evolution = int(parsed.evolution, 0, 50, s.evolution);
+      s.difficulty = num(parsed.difficulty, 1, 1e6, s.difficulty);
+      s.powersUsed = int(parsed.powersUsed, 0, 1e9, s.powersUsed);
+      s.slotUnlocks = int(parsed.slotUnlocks, 2, 4, 2);
+      s.dailyGiftStreak = int(parsed.dailyGiftStreak, 0, 1e6, 0);
+      s.gemAch = !!parsed.gemAch;
+      if (typeof parsed.dailyDate === 'string') s.dailyDate = parsed.dailyDate.slice(0, 20);
+      if (typeof parsed.wheelDay === 'string') s.wheelDay = parsed.wheelDay.slice(0, 20);
+      if (typeof parsed.dailyGiftDay === 'string') s.dailyGiftDay = parsed.dailyGiftDay.slice(0, 20);
+      if (typeof parsed.lastTab === 'string') s.lastTab = parsed.lastTab.slice(0, 20);
+
+      // base upgrades: clamp each known upgrade to its max level
+      if (isPlainObj(parsed.base)) {
+        s.base = {};
+        for (const k of BASE_KEYS) {
+          if (Object.prototype.hasOwnProperty.call(parsed.base, k)) {
+            const def = BASE_UPGRADES.find(u => u.id === k);
+            setOwn(s.base, k, int(parsed.base[k], 0, def ? def.max : 99, 0));
+          }
+        }
+      }
+
+      // cards: rebuild known card instances with bounded levels (never exceed CARD_MAX)
+      if (isPlainObj(parsed.cards)) {
+        s.cards = {};
+        for (const def of CARD_DEFS) {
+          const inst = parsed.cards[def.id];
+          if (isPlainObj(inst)) {
+            setOwn(s.cards, def.id, {
+              owned: !!inst.owned,
+              level: int(inst.level, 1, CARD_MAX, 1),
+              equipped: false
+            });
+          }
+        }
+      }
+      // starter cards must always exist and be owned
+      for (const id of ['health', 'damage']) {
+        if (!s.cards[id]) s.cards[id] = { owned: true, level: 1, equipped: true };
+        else s.cards[id].owned = true;
+      }
+
+      if (isPlainObj(parsed.stats)) {
+        s.stats.coinsCollected = int(parsed.stats.coinsCollected, 0, 1e15, 0);
+        s.stats.wins = int(parsed.stats.wins, 0, 1e9, 0);
+        s.stats.kills = int(parsed.stats.kills, 0, 1e9, 0);
+        s.stats.battles = int(parsed.stats.battles, 0, 1e9, 0);
+        s.stats.bestStage = int(parsed.stats.bestStage, 1, 999, 1);
+      }
+      if (isPlainObj(parsed.settings)) {
+        if (typeof parsed.settings.sfx === 'boolean') s.settings.sfx = parsed.settings.sfx;
+        if (typeof parsed.settings.music === 'boolean') s.settings.music = parsed.settings.music;
+        if (typeof parsed.settings.shake === 'boolean') s.settings.shake = parsed.settings.shake;
+        if (typeof parsed.settings.tutorial === 'boolean') s.settings.tutorial = parsed.settings.tutorial;
+      }
+
+      // mobs & deck: only known, unlocked units; deduplicated; deck always filled up to 3
+      if (Array.isArray(parsed.mobs)) {
+        const clean = [];
+        for (const id of parsed.mobs) {
+          if (typeof id === 'string' && UNIT_BY_ID[id] && clean.indexOf(id) < 0) clean.push(id);
+        }
+        if (clean.length) s.mobs = clean;
+      }
+      if (Array.isArray(parsed.deck)) {
+        const clean = [];
+        for (const id of parsed.deck) {
+          if (typeof id === 'string' && s.mobs.indexOf(id) >= 0 && clean.indexOf(id) < 0) clean.push(id);
+        }
+        s.deck = clean;
+      } else {
+        s.deck = s.mobs.slice(0, 3);
+      }
+      for (const id of s.mobs) {
+        if (s.deck.length >= 3) break;
+        if (s.deck.indexOf(id) < 0) s.deck.push(id);
+      }
+      if (!s.deck.length) s.deck = s.mobs.slice(0, 3);
+
+      if (Array.isArray(parsed.slots) && parsed.slots.length === 4) {
+        s.slots = parsed.slots.map(v => {
+          if (typeof v !== 'string') return null;
+          const def = CARD_DEFS.find(c => c.id === v);
+          return def && s.cards[v] && s.cards[v].owned ? v : null;
+        });
+        // deduplicate equipped card ids across slots
+        const seen = new Set();
+        s.slots = s.slots.map(v => {
+          if (!v || seen.has(v)) return null;
+          seen.add(v);
+          return v;
+        });
+      }
+    }
+
+    if (s.dailyDate !== todayKey()) {
+      s.dailyDate = todayKey();
+      s.daily = { win: 0, spawn: 0, kill: 0, power: 0, coins: 0 };
+      s.dailyClaimed = {};
+    } else if (parsed) {
+      if (isPlainObj(parsed.daily)) {
+        for (const d of DAILY_DEFS) {
+          if (Object.prototype.hasOwnProperty.call(parsed.daily, d.id)) {
+            s.daily[d.id] = int(parsed.daily[d.id], 0, 1e9, 0);
+          }
+        }
+      }
+      if (isPlainObj(parsed.dailyClaimed)) {
+        for (const d of DAILY_DEFS) {
+          if (parsed.dailyClaimed[d.id] === true) setOwn(s.dailyClaimed, d.id, true);
+        }
+      }
     }
     s.ver = 2;
     return s;
@@ -291,15 +394,16 @@ var G = {};
       const def = CARD_DEFS.find(c => c.id === cid);
       const inst = G.save.cards[cid];
       if (!def || !inst || !inst.owned) continue;
-      const val = inst.level * def.perLevel;
-      if (def.stat === 'crit' || def.stat === 'armor') b[def.stat] += val / 100;
-      else b[def.stat] += val / 100;
+      const lvl = Math.max(1, Math.min(CARD_MAX, inst.level || 1));
+      b[def.stat] += (lvl * def.perLevel) / 100;
     }
+    b.armor = Math.min(0.75, b.armor);
+    b.crit = Math.min(0.8, b.crit);
     return b;
   }
 
   window.EOD = {
-    W, H, SAVE_KEY, COLORS, ERAS, UNITS, UNIT_BY_ID, CARD_DEFS,
+    W, H, SAVE_KEY, CARD_MAX, STARTER_MOBS, COLORS, ERAS, UNITS, UNIT_BY_ID, CARD_DEFS,
     BASE_UPGRADES, POWERS, DAILY_DEFS, WHEEL_PRIZES,
     todayKey, defaultSave, load, save, fmt, baseCost, upgradeCost,
     eraForStage, difficultyMult, evolveCost, cardBonuses
@@ -1264,7 +1368,8 @@ var G = {};
       stage, era: era.id, diff, stageScale,
       running: true, ended: false, result: null,
       time: 0, meat: Math.min(maxMeat, 4), maxMeat, armyCap,
-      meatRate: (0.62 + (s.base.meatRegen || 0) * 0.05) * (1 + (s.base.meatRegen || 0) * 0.08) * bonuses().meatMul,
+      // Base regen 0.62/s +8% per level (additive percentage), matching "+8% / lvl" description
+      meatRate: 0.62 * (1 + (s.base.meatRegen || 0) * 0.08) * bonuses().meatMul,
       coinCollected: 0, coinsEarned: 0,
       playerBaseHp: baseHp, playerBaseMax: baseHp,
       enemyBaseHp: enemyBaseHp, enemyBaseMax: enemyBaseHp,
@@ -1288,10 +1393,15 @@ var G = {};
   function makeUnit(def, side, x, extra) {
     const s = G.save;
     const bn = bonuses();
-    const lvl = 1 + (s.base.spawnLvl || 0) * 0.12;
+    const isAlly = side === 'left';
+    // spawnLvl upgrades apply ONLY to player units; diff (evolution multiplier) scales both armies
+    // so evolving is real progression rather than a one-sided enemy buff.
+    const lvl = isAlly ? 1 + (s.base.spawnLvl || 0) * 0.12 : 1;
     const eraMul = 1 + G.battle.era * 0.15;
-    const hp = Math.round(def.hp * lvl * (side === 'left' ? bn.healthMul : G.battle.stageScale * 0.72 * G.battle.diff * eraMul));
-    const dmg = def.dmg * lvl * (side === 'left' ? bn.damageMul : G.battle.stageScale * 0.62 * G.battle.diff * eraMul);
+    const hpMul = isAlly ? lvl * bn.healthMul * G.battle.diff : G.battle.stageScale * 0.72 * G.battle.diff * eraMul;
+    const dmgMul = isAlly ? lvl * bn.damageMul * G.battle.diff : G.battle.stageScale * 0.62 * G.battle.diff * eraMul;
+    const hp = Math.round(def.hp * hpMul);
+    const dmg = def.dmg * dmgMul;
     return Object.assign({
       uid: Math.random(),
       id: def.id || def.name,
@@ -1368,7 +1478,8 @@ var G = {};
 
   function damageUnit(u, amount, fromSide, isCrit) {
     if (u.dead || amount <= 0) return;
-    const armor = fromSide === 'left' ? bonuses().armor : 0;
+    // Armor reduces damage taken by the player's OWN units (u.side === 'left'), never enemy units.
+    const armor = u.side === 'left' ? bonuses().armor : 0;
     const final = Math.max(1, Math.round(amount * (1 - armor)));
     u.hp -= final;
     u.hurt = 0.22;
@@ -1423,7 +1534,8 @@ var G = {};
     if (isBoss) {
       const bossDef = ENEMY_TYPES.find(e => e.name === 'Boss');
       const boss = makeUnit(bossDef, 'right', RIGHT_BASE_X - 24);
-      boss.hp = Math.round(boss.hp * (1 + bt.stage * 0.14) * bt.diff);
+      // makeUnit already applied stageScale & diff; apply only the boss stage bonus here (no diff^2)
+      boss.hp = Math.round(boss.hp * (1 + bt.stage * 0.14));
       boss.maxHp = boss.hp;
       bt.enemies.push(boss);
       addFloater('BOSS!', 180, 230, C.red, 22, -8);
@@ -1451,7 +1563,7 @@ var G = {};
       const sx = u.x + (u.side === 'left' ? 16 : -16) * u.size;
       const sy = u.y - (u.flying ? 62 : 32) * u.size;
       const tx = isBase ? (u.side === 'left' ? RIGHT_BASE_X : LEFT_BASE_X) : target.x;
-      const ty = isBase ? GROUND - 25 : target.y - 30 * target.size;
+      const ty = isBase ? GROUND - 25 : GROUND - (target.flying ? 52 : 30) * target.size;
       bt.shots.push({
         x: sx, y: sy, tx, ty, target, isBase, dmg, crit,
         side: u.side, splash: u.splash, speed: u.weapon === 'bow' ? 290 : 530,
@@ -1532,7 +1644,7 @@ var G = {};
             if (r < hpr && Math.abs(a.x - u.x) < u.healRange) { hpr = r; hurt = a; }
           }
           if (hurt) {
-            hurt.hp = Math.min(hurt.maxHp, hurt.hp + u.heal * (1 + (G.save.base.spawnLvl || 0) * 0.1));
+            hurt.hp = Math.min(hurt.maxHp, hurt.hp + u.heal * (1 + (G.save.base.spawnLvl || 0) * 0.1) * (u.side === 'left' ? bt.diff : 1));
             u.atkTimer = u.cd; u.action = 'attack'; u.attackT = 0.01;
             addFloater('+' + u.heal, hurt.x, hurt.y - 55, C.green, 12);
             addParticles(hurt.x, hurt.y - 30, C.green, 5, 0.8);
@@ -1557,13 +1669,21 @@ var G = {};
     bt.allies = bt.allies.filter(u => !u.dead || u.deadT < 1.4);
     bt.enemies = bt.enemies.filter(u => !u.dead || u.deadT < 1.4);
 
-    // projectiles
+    // projectiles (home onto live targets; expire harmlessly if they time out mid-flight)
     for (const p of bt.shots) {
       p.life -= dt;
+      if (!p.isBase && p.target && !p.target.dead) {
+        p.tx = p.target.x;
+        p.ty = GROUND - (p.target.flying ? 52 : 30) * p.target.size;
+      }
       const dx = p.tx - p.x, dy = p.ty - p.y;
       const dist = Math.hypot(dx, dy);
       const step = p.speed * dt;
-      if (dist <= step || p.life <= 0) {
+      if (p.life <= 0 && dist > step) {
+        addParticles(p.x, p.y, C.pencil, 2, 0.4);
+        p.done = true;
+      } else if (dist <= step) {
+        p.x = p.tx; p.y = p.ty;
         if (p.isBase) damageBase(p.side === 'left' ? 'right' : 'left', p.dmg);
         else if (p.target && !p.target.dead) {
           damageUnit(p.target, p.dmg, p.side, p.crit);
@@ -1911,7 +2031,8 @@ var G = {};
         D.iconMeat(ctx, x + cw / 2 - 14, BAR_Y + 28, 8);
         D.txt(ctx, String(def.cost), x + cw / 2 + 4, BAR_Y + 28, 14, afford ? '#FFFFFF' : '#F3B8B2', 'left', '700');
       }
-      if (afford) G.hits.push({ x, y, w: cw, h: H - y, fn: () => { bt.selectedCard = i; spawnPlayer(i); } });
+      // Clickable region covers card art + meat cost label, and stops above MENU / bottom edge
+      if (afford) G.hits.push({ x, y, w: cw, h: (BAR_Y + 40) - y, fn: () => { bt.selectedCard = i; spawnPlayer(i); } });
     }
     // pause / home button bottom-left
     D.blueButton(ctx, 8, BAR_Y + 46, 46, 26, 'MENU', { size: 9, fill: '#0A6466', border: '#084F51' });
@@ -2004,9 +2125,14 @@ var G = {};
     const canClaimDaily = !s.dailyClaimed || Object.keys(s.dailyClaimed).length < EOD.DAILY_DEFS.length;
     let upgradeable = false;
     for (const k in s.cards) {
-      if (s.cards[k] && s.cards[k].owned && s.cards[k].level * 20 <= s.gems) upgradeable = true;
+      if (s.cards[k] && s.cards[k].owned && s.cards[k].level < EOD.CARD_MAX && s.cards[k].level * 20 <= s.gems) upgradeable = true;
     }
-    return { shop: canClaimDaily, mobs: s.coins >= EOD.evolveCost(), cards: upgradeable, evolution: true };
+    return {
+      shop: canClaimDaily,
+      mobs: s.coins >= EOD.evolveCost(),
+      cards: upgradeable,
+      evolution: s.era < EOD.ERAS.length - 1
+    };
   }
 
   /* ---------- SHARED WIDGETS ---------- */
@@ -2087,12 +2213,15 @@ var G = {};
     if (!spin) hit(104, 372 + sy, 152, 28, () => {
       if (!freeSpin && G.save.gems < 100) { toast('Need 100 gems'); SFX.error(); return; }
       if (!freeSpin) G.save.gems -= 100;
-      EOD.save(G.save);
       const prizeIndex = Math.floor(Math.random() * 8);
+      // Grant atomically at spin start and persist BEFORE animation begins, so closing the app mid-spin
+      // never loses gems or duplicates the free daily spin.
+      grantWheelPrize(prizeIndex);
+      G.save.wheelDay = EOD.todayKey();
+      EOD.save(G.save);
       // target angle so chosen prize lands at top (-PI/2)
       const target = -(prizeIndex + 0.5) * Math.PI / 4 + Math.PI * 2 * 5;
-      G.wheel = { angle: 0, start: 0, target, t: 0, dur: 2.6, prize: prizeIndex, paid: !freeSpin };
-      G.save.wheelDay = EOD.todayKey();
+      G.wheel = { angle: 0, start: 0, target, t: 0, dur: 2.6, prize: prizeIndex, granted: true };
       SFX.click();
     });
 
@@ -2112,7 +2241,7 @@ var G = {};
     hit(W - 88, 457 + sy, 84, 30, () => {
       if (G.save.coins < 500) { toast('Need 500 coins'); SFX.error(); return; }
       G.save.coins -= 500;
-      const owned = Object.keys(G.save.cards).filter(k => G.save.cards[k].owned && G.save.cards[k].level < 20);
+      const owned = Object.keys(G.save.cards).filter(k => G.save.cards[k] && G.save.cards[k].owned && G.save.cards[k].level < EOD.CARD_MAX);
       if (owned.length) {
         const k = owned[Math.floor(Math.random() * owned.length)];
         G.save.cards[k].level++;
@@ -2187,7 +2316,9 @@ var G = {};
 
   function renderBase(ctx, sy) {
     const s = G.save;
-    D.txt(ctx, 'Spawn units lvl ' + ((s.base.spawnLvl || 0) + 1) + '/31', 20, 96 + sy, 12, C.blue, 'left', '700');
+    const spDef = EOD.BASE_UPGRADES.find(u => u.id === 'spawnLvl');
+    const spLvl = Math.min(spDef.max, s.base.spawnLvl || 0);
+    D.txt(ctx, 'Spawn units lvl ' + spLvl + '/' + spDef.max, 20, 96 + sy, 12, C.blue, 'left', '700');
     D.txt(ctx, 'Coins x' + (1 + (s.base.coinBoost || 0) * 0.1).toFixed(1), W - 20, 96 + sy, 12, C.goldDark, 'right', '700');
     EOD.BASE_UPGRADES.forEach((u, i) => {
       const y = 110 + i * 74 + sy;
@@ -2290,9 +2421,10 @@ var G = {};
       D.txt(ctx, 'Endless difficulty: x' + EOD.difficultyMult(), W / 2, yFig + 174, 11, C.pencilDark, 'center', '600');
     } else {
       const cost = EOD.evolveCost();
+      const nextDiff = (EOD.difficultyMult() * 1.73).toFixed(2);
       D.coinButton(ctx, 88, yFig + 112, 184, 44, cost, { size: 17 });
       hit(88, yFig + 112, 184, 44, () => {
-        modal('EVOLVE?', 'Evolve to ' + next.name + '?\nDifficulty will become x' + (EOD.difficultyMult() * 1.73).toFixed(2) + '.\nCoins, Base upgrades, Mobs and Cards reset. Gems are kept.', [
+        modal('EVOLVE?', 'Evolve to ' + next.name + '?\nEnemy difficulty & your army power x' + nextDiff + '\nCoins, upgrades, Mobs & Cards reset.', [
           { label: 'CANCEL', fn: () => { G.modal = null; SFX.click(); } },
           { label: 'EVOLVE', fn: () => doEvolve(cost) }
         ]);
@@ -2309,8 +2441,21 @@ var G = {};
     s.evolution++;
     s.stage = (s.era) * 6 + 1;
     s.base = {};
-    s.mobs = EOD.UNITS.filter(u => u.era <= s.era).slice(0, Math.min(4, 2 + s.era)).map(u => u.id);
-    s.deck = s.mobs.slice(0, 3);
+    // Grant current-era warriors first (true to "Evolve to unlock better units"), then lower eras as filler
+    const pool = EOD.UNITS.filter(u => u.era <= s.era)
+      .slice()
+      .sort((a, b) => (b.era - a.era) || (a.unlock - b.unlock));
+    const picked = [];
+    for (const u of pool) {
+      if (picked.length >= 4) break;
+      picked.push(u.id);
+    }
+    for (const id of EOD.STARTER_MOBS) {
+      if (picked.length >= 3) break;
+      if (picked.indexOf(id) < 0) picked.push(id);
+    }
+    s.mobs = picked.slice();
+    s.deck = picked.slice(0, 3);
     s.cards = { health: { owned: true, level: 1, equipped: true }, damage: { owned: true, level: 1, equipped: true } };
     s.slots = ['health', 'damage', null, null];
     s.slotUnlocks = 2;
@@ -2392,13 +2537,15 @@ var G = {};
     D.txt(ctx, def.name, 44, py + 26, 17, C.blue, 'left', '700');
     D.txt(ctx, def.format(inst.level * def.perLevel), 24, py + 50, 11, C.ink, 'left', '600');
     D.txt(ctx, 'Level ' + inst.level, W - 26, py + 26, 12, C.ink, 'right', '700');
-    D.txt(ctx, 'Upgrade', 24, py + 72, 10, C.pencilDark, 'left', '600');
+    D.txt(ctx, inst.level >= EOD.CARD_MAX ? 'Max level' : 'Upgrade', 24, py + 72, 10, C.pencilDark, 'left', '600');
     ctx.fillStyle = C.ink; ctx.fillRect(76, py + 72, 118, 2);
-    D.txt(ctx, '+' + (inst.level * def.perLevel) + '  →  +' + ((inst.level + 1) * def.perLevel), 198, py + 72, 11, C.green, 'left', '700');
+    if (inst.level < EOD.CARD_MAX) {
+      D.txt(ctx, '+' + (inst.level * def.perLevel) + '  →  +' + ((inst.level + 1) * def.perLevel), 198, py + 72, 11, C.green, 'left', '700');
+    }
     const upCost = inst.level * 20;
     D.purpleUpgradeButton(ctx, W - 92, py + 58, 78, 34, upCost);
-    if (inst.owned) hit(W - 92, py + 58, 78, 34, () => {
-      if (inst.level >= 20) { toast('Max level'); return; }
+    if (inst.owned && inst.level < EOD.CARD_MAX) hit(W - 92, py + 58, 78, 34, () => {
+      if (inst.level >= EOD.CARD_MAX) { toast('Max level'); return; }
       if (s.gems < upCost) { toast('Need ' + upCost + ' gems'); SFX.error(); return; }
       s.gems -= upCost; inst.level++; EOD.save(s); SFX.upgrade(); toast(def.name + ' Lv.' + inst.level);
     });
@@ -2417,7 +2564,7 @@ var G = {};
       if (equipped) {
         D.circle(ctx, x + 88, y + 82, 10, C.blue, 1.5, C.blue, 1250 + i);
         D.poly(ctx, [[x + 83, y + 82], [x + 87, y + 86], [x + 93, y + 78]], '#FFFFFF', 2, 1251 + i, 0.2);
-        if (s.gems >= ci.level * 20) D.drawCardIcon(ctx, 'up', x + 88, y + 10, 18, C.green);
+        if (ci.level < EOD.CARD_MAX && s.gems >= ci.level * 20) D.drawCardIcon(ctx, 'up', x + 88, y + 10, 18, C.green);
         D.txt(ctx, 'Equipped', x + 48, y + 104, 11, C.blue, 'center', '700');
       } else if (ci.owned) {
         D.blueButton(ctx, x + 8, y + 96, 80, 26, 'Equip', { size: 12 });
@@ -2590,11 +2737,32 @@ var G = {};
     ctx.restore();
   }
 
+  function grantWheelPrize(prizeIndex) {
+    const pr = EOD.WHEEL_PRIZES[prizeIndex];
+    if (!pr) return;
+    if (pr.coins) { G.save.coins += pr.coins; G.save.stats.coinsCollected += pr.coins; }
+    if (pr.gems) G.save.gems += pr.gems;
+    if (pr.card) {
+      const owned = Object.keys(G.save.cards).filter(k =>
+        G.save.cards[k] && G.save.cards[k].owned && G.save.cards[k].level < EOD.CARD_MAX);
+      if (owned.length) {
+        const k = owned[Math.floor(Math.random() * owned.length)];
+        G.save.cards[k].level = Math.min(EOD.CARD_MAX, G.save.cards[k].level + 1);
+      } else {
+        // All cards maxed: compensate with gems instead of exceeding the level cap
+        G.save.gems += 20;
+      }
+    }
+  }
+
   /* ---------- UPDATE ---------- */
   function update(dt) {
     G.time += dt;
     if (G.toast) G.toast.life -= dt;
     if (G.screen === 'battle' && !G.result && !G.modal) B.update(dt);
+    // Periodic autosave (every 5s) so mid-battle progress survives unexpected tab/process kills
+    G.saveTimer = (G.saveTimer || 0) + dt;
+    if (G.saveTimer >= 5) { G.saveTimer = 0; EOD.save(G.save); }
     if (G.wheel) {
       const w = G.wheel;
       w.t += dt;
@@ -2604,15 +2772,12 @@ var G = {};
       if (Math.random() < 0.2) SFX.wheel();
       if (p >= 1) {
         const pr = EOD.WHEEL_PRIZES[w.prize];
-        if (pr.coins) { G.save.coins += pr.coins; G.save.stats.coinsCollected += pr.coins; }
-        if (pr.gems) G.save.gems += pr.gems;
-        if (pr.card) {
-          const owned = Object.keys(G.save.cards).filter(k => G.save.cards[k].owned);
-          if (owned.length) G.save.cards[owned[Math.floor(Math.random() * owned.length)]].level++;
+        // Prize was already granted & saved at spin start; never grant twice here.
+        if (pr) {
+          EOD.save(G.save);
+          SFX.coin(); SFX.gem();
+          toast('Won: ' + pr.label + '!');
         }
-        EOD.save(G.save);
-        SFX.coin(); SFX.gem();
-        toast('Won: ' + pr.label + '!');
         G.wheel = null;
       }
     }
@@ -2642,15 +2807,19 @@ var G = {};
     if (G.screen === 'battle') {
       B.render(ctx);
       D.header(ctx, 'Battle', true);
-      // home / settings from battle header
+      // home button from battle header
       hit(4, 0, 30, 40, () => { switchScreen('mobs'); G.subTab = 'base'; });
-      hit(326, 0, 34, 40, () => switchScreen('settings'));
     } else if (G.screen === 'shop') renderShop(ctx);
     else if (G.screen === 'daily') renderDaily(ctx);
     else if (G.screen === 'mobs') renderMobsScreen(ctx);
     else if (G.screen === 'cards') renderCards(ctx);
     else if (G.screen === 'levels') renderLevels(ctx);
     else if (G.screen === 'settings') renderSettings(ctx);
+
+    // Settings gear is drawn by D.header on every screen -> make it functional everywhere
+    if (G.screen !== 'settings' && G.screen !== 'result' && !G.modal && !G.result) {
+      hit(324, 0, 36, 40, () => switchScreen('settings'));
+    }
 
     if (G.result) renderResult(ctx);
     renderModal(ctx);

@@ -8,6 +8,9 @@ var G = {};
   const W = 360;
   const H = 640;
   const SAVE_KEY = 'evolve_or_die_save_v1';
+  const CARD_MAX = 20;
+  const STARTER_MOBS = ['janitor', 'scrapper', 'caveman'];
+  const BASE_KEYS = ['spawnLvl', 'meatCap', 'meatRegen', 'coinBoost', 'baseHp', 'armyCap', 'superCharge'];
 
   const COLORS = {
     teal: '#0F7E80',
@@ -125,8 +128,8 @@ var G = {};
       evolution: 0,
       difficulty: 1,
       base: {},
-      mobs: ['janitor', 'scrapper'],
-      deck: ['janitor', 'scrapper', 'caveman'],
+      mobs: STARTER_MOBS.slice(),
+      deck: STARTER_MOBS.slice(),
       cards: {
         health: { owned: true, level: 1, equipped: true },
         damage: { owned: true, level: 1, equipped: true }
@@ -146,52 +149,152 @@ var G = {};
     };
   }
 
+  function isPlainObj(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v) &&
+      (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
+  }
+
   function load() {
-    let s = defaultSave();
+    const s = defaultSave();
+    let parsed = null;
     try {
       const raw = localStorage.getItem(SAVE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw);
-        s = Object.assign(s, parsed);
-        s.base = Object.assign({}, parsed.base || {});
-        s.cards = Object.assign({}, parsed.cards || {});
-        s.stats = Object.assign(s.stats, parsed.stats || {});
-        s.settings = Object.assign(s.settings, parsed.settings || {});
-        s.daily = Object.assign(s.daily, parsed.daily || {});
-        s.dailyClaimed = Object.assign({}, parsed.dailyClaimed || {});
-        s.mobs = Array.isArray(parsed.mobs) ? parsed.mobs : s.mobs;
-        s.deck = Array.isArray(parsed.deck) ? parsed.deck : s.deck;
-        s.slots = Array.isArray(parsed.slots) && parsed.slots.length === 4 ? parsed.slots : s.slots;
-        s.slotUnlocks = Math.max(2, Math.min(4, s.slotUnlocks || 2));
+        const p = JSON.parse(raw);
+        if (isPlainObj(p)) parsed = p;
       }
     } catch (e) { /* corrupt save -> defaults */ }
-    if (s.dailyDate !== todayKey()) {
-      s.dailyDate = todayKey();
-      s.daily = { win: 0, spawn: 0, kill: 0, power: 0, coins: 0 };
-      s.dailyClaimed = {};
-    }
-    // Normalise / sanitise loaded values (protects against corrupted or older saves)
+
+    // Merge ONLY whitelisted fields via Object.defineProperty-safe assignment.
+    // Never Object.assign onto defaults from untrusted JSON (__proto__ pollution, prototype replacement).
     const num = (v, lo, hi, def) => {
       const n = Number(v);
       return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def;
     };
-    s.coins = num(s.coins, 0, 1e12, 150);
-    s.gems = num(s.gems, 0, 1e9, 30);
-    s.stage = Math.floor(num(s.stage, 1, 999, 1));
-    s.era = Math.floor(num(s.era, 0, 4, 0));
-    s.evolution = Math.floor(num(s.evolution, 0, 50, 0));
-    s.slotUnlocks = Math.floor(num(s.slotUnlocks, 2, 4, 2));
-    s.settings.sfx = s.settings.sfx !== false;
-    s.settings.music = !!s.settings.music;
-    s.settings.shake = s.settings.shake !== false;
-    s.settings.tutorial = s.settings.tutorial !== false;
-    // Make sure deck contains only unlocked mobs and has 3 entries
-    s.mobs = s.mobs.filter(id => UNIT_BY_ID[id]);
-    if (!s.mobs.length) s.mobs = ['janitor', 'scrapper'];
-    s.deck = s.deck.filter(id => s.mobs.indexOf(id) >= 0);
-    for (const id of s.mobs) {
-      if (s.deck.length >= 3) break;
-      if (s.deck.indexOf(id) < 0) s.deck.push(id);
+    const int = (v, lo, hi, def) => Math.floor(num(v, lo, hi, def));
+    const setOwn = (obj, key, val) => {
+      Object.defineProperty(obj, key, { value: val, writable: true, enumerable: true, configurable: true });
+    };
+
+    if (parsed) {
+      // scalar fields
+      s.coins = num(parsed.coins, 0, 1e12, s.coins);
+      s.gems = num(parsed.gems, 0, 1e9, s.gems);
+      s.meat = num(parsed.meat, 0, 1e6, s.meat);
+      s.stage = int(parsed.stage, 1, 999, s.stage);
+      s.era = int(parsed.era, 0, 4, s.era);
+      s.evolution = int(parsed.evolution, 0, 50, s.evolution);
+      s.difficulty = num(parsed.difficulty, 1, 1e6, s.difficulty);
+      s.powersUsed = int(parsed.powersUsed, 0, 1e9, s.powersUsed);
+      s.slotUnlocks = int(parsed.slotUnlocks, 2, 4, 2);
+      s.dailyGiftStreak = int(parsed.dailyGiftStreak, 0, 1e6, 0);
+      s.gemAch = !!parsed.gemAch;
+      if (typeof parsed.dailyDate === 'string') s.dailyDate = parsed.dailyDate.slice(0, 20);
+      if (typeof parsed.wheelDay === 'string') s.wheelDay = parsed.wheelDay.slice(0, 20);
+      if (typeof parsed.dailyGiftDay === 'string') s.dailyGiftDay = parsed.dailyGiftDay.slice(0, 20);
+      if (typeof parsed.lastTab === 'string') s.lastTab = parsed.lastTab.slice(0, 20);
+
+      // base upgrades: clamp each known upgrade to its max level
+      if (isPlainObj(parsed.base)) {
+        s.base = {};
+        for (const k of BASE_KEYS) {
+          if (Object.prototype.hasOwnProperty.call(parsed.base, k)) {
+            const def = BASE_UPGRADES.find(u => u.id === k);
+            setOwn(s.base, k, int(parsed.base[k], 0, def ? def.max : 99, 0));
+          }
+        }
+      }
+
+      // cards: rebuild known card instances with bounded levels (never exceed CARD_MAX)
+      if (isPlainObj(parsed.cards)) {
+        s.cards = {};
+        for (const def of CARD_DEFS) {
+          const inst = parsed.cards[def.id];
+          if (isPlainObj(inst)) {
+            setOwn(s.cards, def.id, {
+              owned: !!inst.owned,
+              level: int(inst.level, 1, CARD_MAX, 1),
+              equipped: false
+            });
+          }
+        }
+      }
+      // starter cards must always exist and be owned
+      for (const id of ['health', 'damage']) {
+        if (!s.cards[id]) s.cards[id] = { owned: true, level: 1, equipped: true };
+        else s.cards[id].owned = true;
+      }
+
+      if (isPlainObj(parsed.stats)) {
+        s.stats.coinsCollected = int(parsed.stats.coinsCollected, 0, 1e15, 0);
+        s.stats.wins = int(parsed.stats.wins, 0, 1e9, 0);
+        s.stats.kills = int(parsed.stats.kills, 0, 1e9, 0);
+        s.stats.battles = int(parsed.stats.battles, 0, 1e9, 0);
+        s.stats.bestStage = int(parsed.stats.bestStage, 1, 999, 1);
+      }
+      if (isPlainObj(parsed.settings)) {
+        if (typeof parsed.settings.sfx === 'boolean') s.settings.sfx = parsed.settings.sfx;
+        if (typeof parsed.settings.music === 'boolean') s.settings.music = parsed.settings.music;
+        if (typeof parsed.settings.shake === 'boolean') s.settings.shake = parsed.settings.shake;
+        if (typeof parsed.settings.tutorial === 'boolean') s.settings.tutorial = parsed.settings.tutorial;
+      }
+
+      // mobs & deck: only known, unlocked units; deduplicated; deck always filled up to 3
+      if (Array.isArray(parsed.mobs)) {
+        const clean = [];
+        for (const id of parsed.mobs) {
+          if (typeof id === 'string' && UNIT_BY_ID[id] && clean.indexOf(id) < 0) clean.push(id);
+        }
+        if (clean.length) s.mobs = clean;
+      }
+      if (Array.isArray(parsed.deck)) {
+        const clean = [];
+        for (const id of parsed.deck) {
+          if (typeof id === 'string' && s.mobs.indexOf(id) >= 0 && clean.indexOf(id) < 0) clean.push(id);
+        }
+        s.deck = clean;
+      } else {
+        s.deck = s.mobs.slice(0, 3);
+      }
+      for (const id of s.mobs) {
+        if (s.deck.length >= 3) break;
+        if (s.deck.indexOf(id) < 0) s.deck.push(id);
+      }
+      if (!s.deck.length) s.deck = s.mobs.slice(0, 3);
+
+      if (Array.isArray(parsed.slots) && parsed.slots.length === 4) {
+        s.slots = parsed.slots.map(v => {
+          if (typeof v !== 'string') return null;
+          const def = CARD_DEFS.find(c => c.id === v);
+          return def && s.cards[v] && s.cards[v].owned ? v : null;
+        });
+        // deduplicate equipped card ids across slots
+        const seen = new Set();
+        s.slots = s.slots.map(v => {
+          if (!v || seen.has(v)) return null;
+          seen.add(v);
+          return v;
+        });
+      }
+    }
+
+    if (s.dailyDate !== todayKey()) {
+      s.dailyDate = todayKey();
+      s.daily = { win: 0, spawn: 0, kill: 0, power: 0, coins: 0 };
+      s.dailyClaimed = {};
+    } else if (parsed) {
+      if (isPlainObj(parsed.daily)) {
+        for (const d of DAILY_DEFS) {
+          if (Object.prototype.hasOwnProperty.call(parsed.daily, d.id)) {
+            s.daily[d.id] = int(parsed.daily[d.id], 0, 1e9, 0);
+          }
+        }
+      }
+      if (isPlainObj(parsed.dailyClaimed)) {
+        for (const d of DAILY_DEFS) {
+          if (parsed.dailyClaimed[d.id] === true) setOwn(s.dailyClaimed, d.id, true);
+        }
+      }
     }
     s.ver = 2;
     return s;
@@ -241,15 +344,16 @@ var G = {};
       const def = CARD_DEFS.find(c => c.id === cid);
       const inst = G.save.cards[cid];
       if (!def || !inst || !inst.owned) continue;
-      const val = inst.level * def.perLevel;
-      if (def.stat === 'crit' || def.stat === 'armor') b[def.stat] += val / 100;
-      else b[def.stat] += val / 100;
+      const lvl = Math.max(1, Math.min(CARD_MAX, inst.level || 1));
+      b[def.stat] += (lvl * def.perLevel) / 100;
     }
+    b.armor = Math.min(0.75, b.armor);
+    b.crit = Math.min(0.8, b.crit);
     return b;
   }
 
   window.EOD = {
-    W, H, SAVE_KEY, COLORS, ERAS, UNITS, UNIT_BY_ID, CARD_DEFS,
+    W, H, SAVE_KEY, CARD_MAX, STARTER_MOBS, COLORS, ERAS, UNITS, UNIT_BY_ID, CARD_DEFS,
     BASE_UPGRADES, POWERS, DAILY_DEFS, WHEEL_PRIZES,
     todayKey, defaultSave, load, save, fmt, baseCost, upgradeCost,
     eraForStage, difficultyMult, evolveCost, cardBonuses

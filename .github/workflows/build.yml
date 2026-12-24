@@ -3,7 +3,9 @@ name: Build & Verify
 on:
   push:
     branches: [main, master]
+    tags: ['v*']
   pull_request:
+  workflow_dispatch:
 
 jobs:
   build:
@@ -13,10 +15,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: node tools/build.mjs
-      - name: Install Chromium for smoke test
-        run: sudo apt-get update && sudo apt-get install -y chromium-browser
-      - run: node tools/verify.mjs
+      - name: Install Chromium for functional tests
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq chromium-browser
+      - name: Build bundles
+        run: node tools/build.mjs
+      - name: Fail if committed dist/ is stale relative to src/
+        run: git diff --exit-code dist
+      - name: Verify single-file standalone build
+        run: node tools/verify.mjs
+      - name: Verify multi-file web build
+        run: node tools/verify.mjs dist/web/index.html
       - uses: actions/upload-artifact@v4
         with:
           name: evolve-or-die-html5
