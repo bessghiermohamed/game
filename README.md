@@ -5,6 +5,14 @@
 - **المستودع:** https://github.com/bessghiermohamed/game
 - **اللعب مباشرة عبر الويب (GitHub Pages):** https://bessghiermohamed.github.io/game/
 - **تحميل ملف Android المستقل:** [`dist/evolve-or-die.html`](dist/evolve-or-die.html)
+- **بناء APK:** من تبويب **Actions → Build Android APK → Run workflow**، أو بدفع وسم `v*` فيُنشأ Release مرفق بملفَي APK تلقائياً.
+
+### بناء ملف APK من المستودع
+يعمل workflow `.github/workflows/apk.yml` على `ubuntu-latest` ويستخدم **Capacitor 8** (Node 22 + JDK 21 + Android SDK 36) ويُنتج ملفين جاهزين للتثبيت:
+- `evolve-or-die-debug.apk` — للتجربة المباشرة.
+- `evolve-or-die-release.apk` — نسخة مُوقّعة محسّنة.
+
+الأيقونة وشاشة البداية مولّدة من `android-res/` بألوان اللعبة، والاتجاه مثبّت على Portrait. عند عدم إعداد أسرار التوقيع (`ANDROID_KEYSTORE_BASE64` و`ANDROID_STORE_PASSWORD` و`ANDROID_KEY_ALIAS` و`ANDROID_KEY_PASSWORD`) يُولّد workflow مفتاح توقيع مؤقتاً لكل بناء؛ ولتثبيت تحديثات لاحقة فوق الإصدار نفسه بدون إزالة التطبيق، أضف تلك الأسرار في **Settings → Secrets and variables → Actions**.
 
 ## التشغيل السريع
 
