@@ -92,6 +92,12 @@ jobs:
             echo "EOD_KEY_PASS=android" >> "$GITHUB_ENV"
             echo "::notice::No keystore secrets configured; generated an ephemeral signing key for this build."
           fi
+          keytool -importkeystore -srckeystore "$KS" -srcstoretype PKCS12 \
+            -srcstorepass "$EOD_STORE_PASS" -srckeypass "$EOD_KEY_PASS" \
+            -destkeystore "$RUNNER_TEMP/eod-key-check.jks" -deststoretype JKS \
+            -deststorepass "$EOD_STORE_PASS" -destkeypass "$EOD_KEY_PASS" \
+            -alias "$EOD_KEY_ALIAS" -noprompt > /dev/null
+          echo "Signing key verified"
           echo "EOD_VERSION_NAME=${{ github.event.inputs.version_name || '2.0.0' }}" >> "$GITHUB_ENV"
           echo "EOD_VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
           python3 tools/configure_android.py
