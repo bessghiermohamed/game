@@ -125,6 +125,7 @@ jobs:
             echo "Release APK signed with apksigner"
           fi
           "$BTOOLS/apksigner" verify --print-certs out/evolve-or-die-release.apk
+          rm -f out/*.idsig
           ls -lh out/
 
       - name: Upload APK artifacts
