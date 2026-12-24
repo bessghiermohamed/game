@@ -100,11 +100,31 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug assembleRelease --no-daemon
 
-      - name: Collect APKs
+      - name: Collect & sign APKs
         run: |
           mkdir -p out
-          cp android/app/build/outputs/apk/debug/app-debug.apk out/evolve-or-die-debug.apk
-          cp android/app/build/outputs/apk/release/app-release.apk out/evolve-or-die-release.apk
+          find android/app/build/outputs/apk -type f -name '*.apk' -printf '%p (%s bytes)\n'
+          cp "$(find android/app/build/outputs/apk/debug -type f -name '*.apk' | head -n1)" out/evolve-or-die-debug.apk
+          REL="$(find android/app/build/outputs/apk/release -type f -name '*.apk' | grep 'app-release\.apk$' | head -n1 || true)"
+          if [ -z "$REL" ]; then
+            REL="$(find android/app/build/outputs/apk/release -type f -name '*.apk' | head -n1)"
+          fi
+          BTOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          if "$BTOOLS/apksigner" verify --print-certs "$REL" >/dev/null 2>&1; then
+            cp "$REL" out/evolve-or-die-release.apk
+            echo "Release APK is signed by Gradle"
+          else
+            "$BTOOLS/zipalign" -f -p 4 "$REL" out/aligned.apk
+            "$BTOOLS/apksigner" sign \
+              --ks "$EOD_KEYSTORE" \
+              --ks-pass "pass:$EOD_STORE_PASS" \
+              --key-pass "pass:$EOD_KEY_PASS" \
+              --ks-key-alias "$EOD_KEY_ALIAS" \
+              --out out/evolve-or-die-release.apk out/aligned.apk
+            rm -f out/aligned.apk
+            echo "Release APK signed with apksigner"
+          fi
+          "$BTOOLS/apksigner" verify --print-certs out/evolve-or-die-release.apk
           ls -lh out/
 
       - name: Upload APK artifacts
