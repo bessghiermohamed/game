@@ -2,6 +2,10 @@
 
 إعادة إنتاج كاملة قابلة للعب للعبة **Evolve or Die: Warrior Battle** (`com.cyberholics.evolveordie.warriors`) باستخدام **HTML5 + Canvas + JavaScript خالص**، بدون أي مكتبات خارجية أو أصول محمية، ومصمّمة للعمل بسلاسة على هواتف Android وغيرها من المتصفحات.
 
+- **المستودع:** https://github.com/bessghiermohamed/game
+- **اللعب مباشرة عبر الويب (GitHub Pages):** https://bessghiermohamed.github.io/game/
+- **تحميل ملف Android المستقل:** [`dist/evolve-or-die.html`](dist/evolve-or-die.html)
+
 ## التشغيل السريع
 
 - **افتح مباشرة على الهاتف (بدون إنترنت):** حمّل [`dist/evolve-or-die.html`](dist/evolve-or-die.html) وافتحه في Chrome، أو أضفه إلى الشاشة الرئيسية ليعمل كتطبيق.
