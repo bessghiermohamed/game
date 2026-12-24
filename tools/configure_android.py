@@ -30,7 +30,7 @@ with open(BUILD_GRADLE, 'r', encoding='utf-8') as f:
     gradle = f.read()
 
 version_code = os.environ.get('EOD_VERSION_CODE', '1')
-version_name = os.environ.get('EOD_VERSION_NAME', '2.0.0')
+version_name = os.environ.get('EOD_VERSION_NAME', '2.2.0')
 gradle = gradle.replace('versionCode 1', f'versionCode {version_code}')
 gradle = gradle.replace('versionName "1.0"', f'versionName "{version_name}"')
 

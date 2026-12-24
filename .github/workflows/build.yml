@@ -19,14 +19,21 @@ jobs:
         run: node tools/build.mjs
       - name: Fail if committed dist/ is stale relative to src/
         run: git diff --exit-code dist
-      - name: Node smoke test (no browser needed)
+      - name: Node unit & simulation tests (no browser needed)
         run: npm run test
       - name: Install Chromium for functional tests
         run: sudo apt-get update -qq && sudo apt-get install -y -qq chromium-browser
-      - name: Verify single-file standalone build
+      - name: Verify single-file standalone build (offline file://)
         run: node tools/verify.mjs
-      - name: Verify multi-file web build
+      - name: Verify multi-file web build (Capacitor webDir)
         run: node tools/verify.mjs dist/web/index.html
+      - name: Verify native ES modules over HTTP (GitHub Pages entry)
+        run: |
+          python3 -m http.server 8471 --bind 127.0.0.1 >/dev/null 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          sleep 1
+          node tools/verify.mjs http://127.0.0.1:8471/index.html
       - uses: actions/upload-artifact@v4
         with:
           name: evolve-or-die-html5
