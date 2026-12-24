@@ -12,7 +12,7 @@
 - `evolve-or-die-debug.apk` — للتجربة المباشرة.
 - `evolve-or-die-release.apk` — نسخة مُوقّعة محسّنة.
 
-الأيقونة وشاشة البداية مولّدة من `android-res/` بألوان اللعبة، والاتجاه مثبّت على Portrait. عند عدم إعداد أسرار التوقيع (`ANDROID_KEYSTORE_BASE64` و`ANDROID_STORE_PASSWORD` و`ANDROID_KEY_ALIAS` و`ANDROID_KEY_PASSWORD`) يُولّد workflow مفتاح توقيع مؤقتاً لكل بناء؛ ولتثبيت تحديثات لاحقة فوق الإصدار نفسه بدون إزالة التطبيق، أضف تلك الأسرار في **Settings → Secrets and variables → Actions**.
+الأيقونة وشاشة البداية مولّدة من `android-res/` بألوان اللعبة، والاتجاه مثبّت على Portrait. أسرار التوقيع الدائم (`ANDROID_KEYSTORE_BASE64` و`ANDROID_STORE_PASSWORD` و`ANDROID_KEY_ALIAS` و`ANDROID_KEY_PASSWORD`) مُعدّة في **Settings → Secrets and variables → Actions**، لذا توقّع كل بناءات الإصدار بنفس المفتاح ويمكن تثبيت التحديثات فوق الإصدار السابق بدون إزالة التطبيق. بصمة شهادة التوقيع (SHA-256): `49:C9:9E:E3:4A:E9:61:4F:E1:87:7F:43:C2:D6:71:D2:98:92:71:B8:3A:AA:8C:CA:47:75:EF:20:9E:27:4D:60`. إن حُذفت الأسرار يعود workflow لتوليد مفتاح مؤقت عند كل بناء.
 
 ## التشغيل السريع
 
