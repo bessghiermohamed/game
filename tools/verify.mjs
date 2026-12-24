@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Dependency-free smoke test using headless Chromium via DevTools Protocol.
    Usage: node tools/verify.mjs [file:///path/to/evolve-or-die.html] */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -10,8 +10,10 @@ const target = process.argv[2]
   : pathToFileURL(resolve(import.meta.dirname, '../dist/evolve-or-die.html')).href;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// NOTE: spawn() does not throw synchronously on ENOENT (it emits an async
+// 'error' event), so probe with spawnSync and check the exit status instead.
 const browser = ['chromium', 'chromium-browser', 'google-chrome']
-  .find(b => { try { spawn(b, ['--version']); return true; } catch { return false; } }) || 'chromium';
+  .find(b => { try { return spawnSync(b, ['--version'], { stdio: 'ignore' }).status === 0; } catch { return false; } }) || 'chromium';
 const port = 9300 + Math.floor(Math.random() * 600);
 
 const proc = spawn(browser, [
@@ -20,6 +22,7 @@ const proc = spawn(browser, [
   `--user-data-dir=/tmp/eod-verify-${Date.now()}`,
   'about:blank'
 ], { stdio: 'ignore' });
+proc.on('error', () => {}); // missing browser -> friendly FAIL below, not a crash
 
 let ws, id = 0;
 const pending = new Map();

@@ -159,9 +159,24 @@ var G = {};
     { label: '400 Coins', coins: 400 }
   ];
 
+  const CARD_BY_ID = {};
+  CARD_DEFS.forEach(c => { CARD_BY_ID[c.id] = c; });
+  const POWER_BY_ID = {};
+  POWERS.forEach(p => { POWER_BY_ID[p.id] = p; });
+
+  // Definition tables are shared balance data: freeze them so no game code
+  // can accidentally mutate them at runtime.
+  [ERAS, UNITS, CARD_DEFS, BASE_UPGRADES, POWERS, DAILY_DEFS, WHEEL_PRIZES].forEach(list => {
+    list.forEach(item => Object.freeze(item));
+    Object.freeze(list);
+  });
+  Object.freeze(COLORS);
+
   function todayKey() {
     const d = new Date();
-    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + day;
   }
 
   function defaultSave() {
@@ -175,7 +190,9 @@ var G = {};
       evolution: 0,
       difficulty: 1,
       base: {},
-      mobs: ['janitor', 'scrapper'],
+      // Starter trio must be owned: load() filters the deck to owned mobs,
+      // so a deck entry that is not owned would leave the 3rd card empty.
+      mobs: ['janitor', 'scrapper', 'caveman'],
       deck: ['janitor', 'scrapper', 'caveman'],
       cards: {
         health: { owned: true, level: 1, equipped: true },
@@ -235,10 +252,56 @@ var G = {};
     s.settings.music = !!s.settings.music;
     s.settings.shake = s.settings.shake !== false;
     s.settings.tutorial = s.settings.tutorial !== false;
-    // Make sure deck contains only unlocked mobs and has 3 entries
-    s.mobs = s.mobs.filter(id => UNIT_BY_ID[id]);
-    if (!s.mobs.length) s.mobs = ['janitor', 'scrapper'];
-    s.deck = s.deck.filter(id => s.mobs.indexOf(id) >= 0);
+    // --- Deep sanitisation of nested collections --------------------------
+    // A hand-edited / corrupted / future save must never yield NaN stats,
+    // infinite bonuses, duplicate slots or a crash. Clamp everything.
+    if (!s.base || typeof s.base !== 'object') s.base = {};
+    BASE_UPGRADES.forEach(u => { s.base[u.id] = Math.floor(num(s.base[u.id], 0, u.max, 0)); });
+    if (!s.stats || typeof s.stats !== 'object') s.stats = {};
+    s.stats.coinsCollected = Math.floor(num(s.stats.coinsCollected, 0, 1e12, 0));
+    s.stats.wins = Math.floor(num(s.stats.wins, 0, 1e9, 0));
+    s.stats.kills = Math.floor(num(s.stats.kills, 0, 1e9, 0));
+    s.stats.battles = Math.floor(num(s.stats.battles, 0, 1e9, 0));
+    s.stats.bestStage = Math.floor(num(s.stats.bestStage, 1, 999, 1));
+    s.powersUsed = Math.floor(num(s.powersUsed, 0, 1e9, 0));
+    s.meat = num(s.meat, 0, 999, 4); // legacy field, kept clamped for compat
+    s.dailyGiftStreak = Math.floor(num(s.dailyGiftStreak, 0, 9999, 0));
+    if (typeof s.dailyGiftDay !== 'string') s.dailyGiftDay = '';
+    if (typeof s.wheelDay !== 'string') s.wheelDay = '';
+    // Cards: rebuild from known defs only, levels clamped to 1..20.
+    const rawCards = (s.cards && typeof s.cards === 'object') ? s.cards : {};
+    s.cards = {};
+    CARD_DEFS.forEach(c => {
+      const ci = rawCards[c.id];
+      if (ci && typeof ci === 'object' && (ci.owned || ci.level != null)) {
+        s.cards[c.id] = { owned: !!ci.owned, level: Math.floor(num(ci.level, 1, 20, 1)), equipped: !!ci.equipped };
+      }
+    });
+    if (!s.cards.health) s.cards.health = { owned: true, level: 1, equipped: true };
+    if (!s.cards.damage) s.cards.damage = { owned: true, level: 1, equipped: true };
+    // Daily progress / claimed: known ids only.
+    if (!s.daily || typeof s.daily !== 'object') s.daily = {};
+    const rawClaimed = (s.dailyClaimed && typeof s.dailyClaimed === 'object') ? s.dailyClaimed : {};
+    s.dailyClaimed = {};
+    DAILY_DEFS.forEach(d => {
+      s.daily[d.id] = Math.floor(num(s.daily[d.id], 0, 1e9, 0));
+      if (rawClaimed[d.id]) s.dailyClaimed[d.id] = true;
+    });
+    // Slots: known, owned, unique, inside the unlocked range; padded to 4.
+    const rawSlots = Array.isArray(s.slots) ? s.slots : [];
+    const seenSlots = {};
+    s.slots = [null, null, null, null];
+    for (let i = 0; i < 4; i++) {
+      const cid = rawSlots[i];
+      if (i < s.slotUnlocks && cid && CARD_BY_ID[cid] && s.cards[cid] && s.cards[cid].owned && !seenSlots[cid]) {
+        s.slots[i] = cid;
+        seenSlots[cid] = true;
+      }
+    }
+    // Mobs/deck: known ids only, de-duplicated, deck filled to 3 when possible.
+    s.mobs = [...new Set((Array.isArray(s.mobs) ? s.mobs : []).filter(id => UNIT_BY_ID[id]))];
+    if (!s.mobs.length) s.mobs = ['janitor', 'scrapper', 'caveman'];
+    s.deck = [...new Set((Array.isArray(s.deck) ? s.deck : []).filter(id => s.mobs.indexOf(id) >= 0))].slice(0, 3);
     for (const id of s.mobs) {
       if (s.deck.length >= 3) break;
       if (s.deck.indexOf(id) < 0) s.deck.push(id);
@@ -263,10 +326,12 @@ var G = {};
     return Math.round(def.base * Math.pow(def.scale, level));
   }
 
-  function upgradeCost(key) {
+  function upgradeCost(key, save) {
     const def = BASE_UPGRADES.find(u => u.id === key);
     if (!def) return 1e9;
-    return baseCost(def, G.save.base[key] || 0);
+    const s = save || (typeof G !== 'undefined' ? G.save : null);
+    const lvl = s && s.base ? (s.base[key] || 0) : 0;
+    return baseCost(def, lvl);
   }
 
   function eraForStage(stage) {
@@ -275,32 +340,39 @@ var G = {};
     return e;
   }
 
-  function difficultyMult() {
-    return Math.round(Math.pow(1.73, G.save.evolution) * 100) / 100;
+  function evolutionOf(save) {
+    const s = save || (typeof G !== 'undefined' ? G.save : null);
+    return s ? (Number(s.evolution) || 0) : 0;
   }
 
-  function evolveCost() {
-    return Math.round(1400 * Math.pow(1.73, G.save.evolution));
+  function difficultyMult(save) {
+    return Math.round(Math.pow(1.73, evolutionOf(save)) * 100) / 100;
   }
 
-  function cardBonuses() {
+  function evolveCost(save) {
+    return Math.round(1400 * Math.pow(1.73, evolutionOf(save)));
+  }
+
+  function cardBonuses(save) {
     const b = { healthMul: 1, damageMul: 1, speedMul: 1, meatMul: 1, coinMul: 1, crit: 0, armor: 0, superMul: 1 };
+    const s = save || (typeof G !== 'undefined' ? G.save : null);
+    if (!s || !s.slots || !s.cards) return b;
     for (let i = 0; i < 4; i++) {
-      const cid = G.save.slots[i];
+      const cid = s.slots[i];
       if (!cid) continue;
-      const def = CARD_DEFS.find(c => c.id === cid);
-      const inst = G.save.cards[cid];
+      const def = CARD_BY_ID[cid]; // O(1) instead of an array scan per call
+      const inst = s.cards[cid];
       if (!def || !inst || !inst.owned) continue;
-      const val = inst.level * def.perLevel;
-      if (def.stat === 'crit' || def.stat === 'armor') b[def.stat] += val / 100;
-      else b[def.stat] += val / 100;
+      // Every card stat has the same shape: "+val%" (crit/armor are additive
+      // fractions, the rest add to a 1.0 multiplier).
+      b[def.stat] += (inst.level * def.perLevel) / 100;
     }
     return b;
   }
 
   window.EOD = {
-    W, H, SAVE_KEY, COLORS, ERAS, UNITS, UNIT_BY_ID, CARD_DEFS,
-    BASE_UPGRADES, POWERS, DAILY_DEFS, WHEEL_PRIZES,
+    W, H, SAVE_KEY, COLORS, ERAS, UNITS, UNIT_BY_ID, CARD_DEFS, CARD_BY_ID,
+    BASE_UPGRADES, POWERS, POWER_BY_ID, DAILY_DEFS, WHEEL_PRIZES,
     todayKey, defaultSave, load, save, fmt, baseCost, upgradeCost,
     eraForStage, difficultyMult, evolveCost, cardBonuses
   };
@@ -338,7 +410,16 @@ var G = {};
       ctx = new AC();
       master = ctx.createGain();
       master.gain.value = 0.9;
-      master.connect(ctx.destination);
+      // Limiter: many simultaneous hits/explosions can clip badly on cheap
+      // phone speakers; a compressor keeps the mix clean at negligible cost.
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -18;
+      limiter.knee.value = 20;
+      limiter.ratio.value = 8;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.24;
+      master.connect(limiter);
+      limiter.connect(ctx.destination);
       musicGain = ctx.createGain();
       musicGain.gain.value = 0.16;
       musicGain.connect(master);
@@ -469,8 +550,14 @@ var G = {};
   const W = EOD.W, H = EOD.H;
 
   function hash(n) {
-    let x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-    return x - Math.floor(x);
+    // Fast deterministic integer hash. The previous Math.sin version ran for
+    // every sketch segment of every frame; integer ops are much cheaper on
+    // low-end phones, and the result is stable so the wobble never flickers.
+    let x = Math.imul(Math.floor(n * 1000) ^ 0x9E3779B9, 0x85EBCA6B);
+    x ^= x >>> 13;
+    x = Math.imul(x, 0xC2B2AE35);
+    x ^= x >>> 16;
+    return (x >>> 0) / 4294967296;
   }
   function jit(seed, i, amp) {
     return (hash(seed * 13.37 + i * 91.7) - 0.5) * (amp == null ? 1.2 : amp);
@@ -893,28 +980,39 @@ var G = {};
     line(ctx, x - 22, y + 1, x - 6, y, col, 1.2, 126, 0.3);
   }
 
-  function getBg(era, groundY) {
-    const key = era + '_' + groundY;
+  // Backgrounds are cached, but drawing a 360px-wide cache onto a HiDPI
+  // backing store upscales it and looks blurry. Render the cache supersampled
+  // (capped at 2x for memory) and always draw it with an explicit dest size.
+  let bgScale = 1;
+  function setBgScale(s) {
+    const v = Math.max(1, Math.min(2, s || 1));
+    if (Math.abs(v - bgScale) > 0.01) {
+      bgScale = v;
+      for (const k in bgCache) delete bgCache[k];
+    }
+  }
+  function cachedCanvas(key, w, h, paint) {
     if (!bgCache[key]) {
       const cv = document.createElement('canvas');
-      cv.width = W; cv.height = H;
+      cv.width = Math.round(w * bgScale);
+      cv.height = Math.round(h * bgScale);
       const c = cv.getContext('2d');
-      paper(c, W, H);
-      drawScenery(c, era, W, groundY);
+      c.scale(bgScale, bgScale);
+      paint(c);
       bgCache[key] = cv;
     }
     return bgCache[key];
   }
 
+  function getBg(era, groundY) {
+    return cachedCanvas('bg_' + era + '_' + groundY + '_' + bgScale, W, H, c => {
+      paper(c, W, H);
+      drawScenery(c, era, W, groundY);
+    });
+  }
+
   function getPaper(w, h) {
-    const key = 'paper_' + w + '_' + h;
-    if (!bgCache[key]) {
-      const cv = document.createElement('canvas');
-      cv.width = w; cv.height = h;
-      paper(cv.getContext('2d'), w, h);
-      bgCache[key] = cv;
-    }
-    return bgCache[key];
+    return cachedCanvas('paper_' + w + '_' + h + '_' + bgScale, w, h, c => paper(c, w, h));
   }
 
   /* ---------- STICKMAN ---------- */
@@ -1220,7 +1318,7 @@ var G = {};
   window.DRAW = {
     line, poly, roundRectPath, sketchRoundRect, brackets, circle, txt,
     iconGem, iconCoin, iconMeat, drawGear, drawNavIcon, drawCardIcon, drawPowerIcon,
-    paper, getBg, getPaper, drawStickman, drawBase,
+    paper, getBg, getPaper, setBgScale, drawStickman, drawBase,
     header, bottomNav, blueButton, coinButton, purpleUpgradeButton, hash
   };
 })();
@@ -1246,9 +1344,32 @@ var G = {};
     { name: 'Mech', hp: 210, dmg: 34, range: 150, speed: 22, cd: 1.35, weapon: 'laser', size: 1.3, reward: 42 },
     { name: 'Boss', hp: 800, dmg: 46, range: 52, speed: 19, cd: 1.4, weapon: 'titan', size: 1.9, boss: true, reward: 220 }
   ];
+  const ENEMY_BY_NAME = {};
+  ENEMY_TYPES.forEach(e => { ENEMY_BY_NAME[e.name] = e; });
+  let unitSeq = 0;
 
   function b() { return G.battle; }
-  function bonuses() { return EOD.cardBonuses(); }
+  // Card bonuses are snapshotted once per battle (and refreshed when the
+  // player re-enters the battle screen) instead of being rebuilt on every
+  // damage/heal/energy call in the hot path.
+  function bonuses() {
+    const bt = G.battle;
+    return (bt && bt.bonusCache) || EOD.cardBonuses();
+  }
+  function refreshBonuses() {
+    const bt = G.battle;
+    if (bt) bt.bonusCache = EOD.cardBonuses();
+  }
+  function countAlive(list) {
+    let n = 0;
+    for (const u of list) if (!u.dead) n++;
+    return n;
+  }
+  // Bound transient FX arrays so pathological spam (meteors + splash + ...)
+  // cannot grow memory unbounded on long battles.
+  function trimFx(arr, max) {
+    if (arr.length > max) arr.splice(0, arr.length - max);
+  }
 
   function start(stage) {
     const s = G.save;
@@ -1264,7 +1385,9 @@ var G = {};
       stage, era: era.id, diff, stageScale,
       running: true, ended: false, result: null,
       time: 0, meat: Math.min(maxMeat, 4), maxMeat, armyCap,
-      meatRate: (0.62 + (s.base.meatRegen || 0) * 0.05) * (1 + (s.base.meatRegen || 0) * 0.08) * bonuses().meatMul,
+      // Matches the upgrade description ("+8% / lvl"): the old formula
+      // applied the level twice (linear + compounding), giving ~9x at lvl 20.
+      meatRate: 0.62 * (1 + (s.base.meatRegen || 0) * 0.08) * bonuses().meatMul,
       coinCollected: 0, coinsEarned: 0,
       playerBaseHp: baseHp, playerBaseMax: baseHp,
       enemyBaseHp: enemyBaseHp, enemyBaseMax: enemyBaseHp,
@@ -1275,8 +1398,9 @@ var G = {};
       shake: 0, rageTimer: 0, airstrikes: [],
       tutSuper: s.settings.tutorial && s.stats.battles === 0,
       tutSpawn: s.settings.tutorial && s.stats.battles === 0,
-      decay: 0
+      bonusCache: null
     };
+    G.battle.bonusCache = EOD.cardBonuses();
     G.screen = 'battle';
     G.prevTab = 'battle';
     G.result = null;
@@ -1293,7 +1417,7 @@ var G = {};
     const hp = Math.round(def.hp * lvl * (side === 'left' ? bn.healthMul : G.battle.stageScale * 0.72 * G.battle.diff * eraMul));
     const dmg = def.dmg * lvl * (side === 'left' ? bn.damageMul : G.battle.stageScale * 0.62 * G.battle.diff * eraMul);
     return Object.assign({
-      uid: Math.random(),
+      uid: ++unitSeq,
       id: def.id || def.name,
       name: def.name,
       side,
@@ -1322,7 +1446,7 @@ var G = {};
     const id = G.save.deck[index];
     const def = EOD.UNIT_BY_ID[id];
     if (!def) return;
-    if (bt.allies.filter(u => !u.dead).length >= bt.armyCap) { toast('Army limit reached! Upgrade Army limit in Base.'); SFX.error(); return; }
+    if (countAlive(bt.allies) >= bt.armyCap) { toast('Army limit reached! Upgrade Army limit in Base.'); SFX.error(); return; }
     if (bt.meat < def.cost) { SFX.error(); toast('Not enough Meat'); return; }
     if (bt.spawnCd > 0) return;
     bt.meat -= def.cost;
@@ -1337,7 +1461,9 @@ var G = {};
   }
 
   function addFloater(text, x, y, color, size, vy) {
-    b().floaters.push({ text, x, y, color: color || C.ink, size: size || 12, life: 0.9, max: 0.9, vy: vy == null ? -28 : vy });
+    const bt = b(); if (!bt) return;
+    bt.floaters.push({ text, x, y, color: color || C.ink, size: size || 12, life: 0.9, max: 0.9, vy: vy == null ? -28 : vy });
+    trimFx(bt.floaters, 80);
   }
   function addParticles(x, y, color, n, spread) {
     const bt = b(); if (!bt) return;
@@ -1349,12 +1475,17 @@ var G = {};
         color, life: 0.35 + Math.random() * 0.35, max: 0.7
       });
     }
+    trimFx(bt.particles, 500);
   }
   function addRing(x, y, r, color, life) {
-    b().effects.push({ type: 'ring', x, y, r: 4, maxR: r, color, life: life || 0.45, max: life || 0.45 });
+    const bt = b(); if (!bt) return;
+    bt.effects.push({ type: 'ring', x, y, r: 4, maxR: r, color, life: life || 0.45, max: life || 0.45 });
+    trimFx(bt.effects, 120);
   }
   function addBolt(x1, y1, x2, y2, color) {
-    b().effects.push({ type: 'bolt', x1, y1, x2, y2, color: color || C.purple, life: 0.28, max: 0.28 });
+    const bt = b(); if (!bt) return;
+    bt.effects.push({ type: 'bolt', x1, y1, x2, y2, color: color || C.purple, life: 0.28, max: 0.28 });
+    trimFx(bt.effects, 120);
   }
 
   function bumpDaily(key, n) {
@@ -1368,6 +1499,7 @@ var G = {};
 
   function damageUnit(u, amount, fromSide, isCrit) {
     if (u.dead || amount <= 0) return;
+    if (G.battle && G.battle.ended) return; // battle already decided this tick
     const armor = fromSide === 'left' ? bonuses().armor : 0;
     const final = Math.max(1, Math.round(amount * (1 - armor)));
     u.hp -= final;
@@ -1388,7 +1520,6 @@ var G = {};
         G.battle.coinCollected += coinGain;
         G.save.stats.coinsCollected += coinGain;
         bumpDaily('coins', coinGain);
-        G.save.meat = Math.min(G.battle.maxMeat, G.save.meat + 0); // meat stays battle-local
         G.battle.meat = Math.min(G.battle.maxMeat, G.battle.meat + (u.boss ? 4 : 0.35));
         addFloater('+' + coinGain + ' $', u.x, u.y - 62 * u.size, C.goldDark, 12);
         addParticles(u.x, u.y - 8, C.gold, 3, 0.8);
@@ -1416,12 +1547,12 @@ var G = {};
     const isBoss = bt.wave % 5 === 0;
     for (let i = 0; i < count; i++) {
       const name = pool[Math.floor(Math.random() * pool.length)];
-      const def = ENEMY_TYPES.find(e => e.name === name);
+      const def = ENEMY_BY_NAME[name];
       const u = makeUnit(def, 'right', RIGHT_BASE_X - 22 - Math.random() * 30 - i * 2);
       bt.enemies.push(u);
     }
     if (isBoss) {
-      const bossDef = ENEMY_TYPES.find(e => e.name === 'Boss');
+      const bossDef = ENEMY_BY_NAME['Boss'];
       const boss = makeUnit(bossDef, 'right', RIGHT_BASE_X - 24);
       boss.hp = Math.round(boss.hp * (1 + bt.stage * 0.14) * bt.diff);
       boss.maxHp = boss.hp;
@@ -1457,6 +1588,7 @@ var G = {};
         side: u.side, splash: u.splash, speed: u.weapon === 'bow' ? 290 : 530,
         weapon: u.weapon, life: 1.5
       });
+      trimFx(bt.shots, 300);
       SFX.shoot();
     } else {
       if (isBase) {
@@ -1556,6 +1688,7 @@ var G = {};
     // prune dead after fade
     bt.allies = bt.allies.filter(u => !u.dead || u.deadT < 1.4);
     bt.enemies = bt.enemies.filter(u => !u.dead || u.deadT < 1.4);
+    if (bt.ended) return; // a base may have fallen mid-tick (see finish)
 
     // projectiles
     for (const p of bt.shots) {
@@ -1581,6 +1714,7 @@ var G = {};
       }
     }
     bt.shots = bt.shots.filter(p => !p.done);
+    if (bt.ended) return;
 
     // particles / floaters / effects
     for (const p of bt.particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 240 * dt; }
@@ -1601,11 +1735,12 @@ var G = {};
         addParticles(bx, GROUND - 14, C.goldDark, 14, 1.8);
         SFX.explode();
         bt.shake = 4;
-        for (const e of bt.enemies) if (!e.dead && Math.abs(e.x - bx) < 52) damageUnit(e, 95 + bt.stage * 8, 'left', false);
-        if (Math.abs(RIGHT_BASE_X - bx) < 52) damageBase('right', 45 + bt.stage * 5);
+        for (const e of bt.enemies) if (!e.dead && Math.abs(e.x - bx) < 52) damageUnit(e, (95 + bt.stage * 8) * bt.diff, 'left', false);
+        if (Math.abs(RIGHT_BASE_X - bx) < 52) damageBase('right', (45 + bt.stage * 5) * bt.diff);
       }
     }
-    bt.airstrikes = bt.airstrikes.filter(a => a.bombs < a.maxBombs || a.x > -60 && a.x < W + 60);
+    // Keep flying while it still has bombs or is on screen; drop once both are done.
+    bt.airstrikes = bt.airstrikes.filter(a => a.bombs < a.maxBombs || (a.x > -60 && a.x < W + 60));
   }
 
   /* ---------- SUPERPOWERS ---------- */
@@ -1613,7 +1748,7 @@ var G = {};
     const bt = b();
     if (!bt || !bt.running || bt.ended) return;
     if (bt.energy < 100) { toast('Super ability not charged yet'); SFX.error(); return; }
-    const def = EOD.POWERS.find(p => p.id === id);
+    const def = EOD.POWER_BY_ID[id];
     if (!def || bt.stage < def.unlockStage) { toast('Unlocks at Stage ' + def.unlockStage); SFX.error(); return; }
     const liveEnemies = bt.enemies.filter(u => !u.dead);
     const liveAllies = bt.allies.filter(u => !u.dead);
@@ -1623,6 +1758,9 @@ var G = {};
     bt.shake = 5;
     bumpDaily('power', 1);
     G.save.powersUsed++;
+    // Power damage scales with evolution difficulty, otherwise powers become
+    // negligible after a few evolutions while enemy HP keeps multiplying.
+    const pd = bt.diff;
     SFX.power();
     addFloater(def.name + '!', 180, 195, def.color, 18, -18);
 
@@ -1633,8 +1771,8 @@ var G = {};
         const sx = spots[i % spots.length] + (Math.random() - 0.5) * 18;
         addRing(sx, GROUND - 12, 62, C.red, 0.6);
         addParticles(sx, GROUND - 12, '#FF8A3D', 18, 2);
-        for (const e of liveEnemies) if (!e.dead && Math.abs(e.x - sx) < 62) damageUnit(e, 90 + bt.stage * 12, 'left', true);
-        if (Math.abs(RIGHT_BASE_X - sx) < 62) damageBase('right', 35);
+        for (const e of liveEnemies) if (!e.dead && Math.abs(e.x - sx) < 62) damageUnit(e, (90 + bt.stage * 12) * pd, 'left', true);
+        if (Math.abs(RIGHT_BASE_X - sx) < 62) damageBase('right', 35 * pd);
       }
     } else if (id === 'rage') {
       bt.rageTimer = 8;
@@ -1660,7 +1798,7 @@ var G = {};
       }
       const defU = EOD.UNIT_BY_ID[best.id] || EOD.UNIT_BY_ID['janitor'];
       for (let i = 0; i < 2; i++) {
-        if (bt.allies.filter(u => !u.dead).length >= bt.armyCap + 4) break;
+        if (countAlive(bt.allies) >= bt.armyCap + 4) break;
         const cl = makeUnit(defU, 'left', Math.max(58, best.x - 10 - i * 14));
         cl.hp = Math.round(cl.hp * 0.9);
         cl.maxHp = cl.hp;
@@ -1677,14 +1815,14 @@ var G = {};
       for (const e of targets) {
         if (!e.dead) {
           addBolt(prev ? prev.x : 45, prev ? prev.y - 30 : 180, e.x, e.y - 30 * e.size, '#A83CE8');
-          damageUnit(e, 60 + bt.stage * 8, 'left', false);
+          damageUnit(e, (60 + bt.stage * 8) * pd, 'left', false);
           prev = e;
         }
       }
     } else if (id === 'barrage') {
       for (const e of liveEnemies) {
         if (e.dead) continue;
-        damageUnit(e, 55 + bt.stage * 6, 'left', false);
+        damageUnit(e, (55 + bt.stage * 6) * pd, 'left', false);
         e.x = Math.min(RIGHT_BASE_X - 20, e.x + 55);
       }
       addRing(200, GROUND - 15, 160, C.gold, 0.6);
@@ -1718,7 +1856,9 @@ var G = {};
     } else SFX.lose();
     EOD.save(s);
     G.result = { win, reward, gems, doubled: false, spin: 0, stage: bt.stage };
-    G.screen = 'result';
+    // Stay on the 'battle' screen: the frozen battlefield remains visible
+    // behind the result panel instead of popping to a blank paper page.
+    // (game.js stops calling B.update while G.result is set.)
   }
 
   /* ---------- BATTLE RENDER ---------- */
@@ -1794,7 +1934,7 @@ var G = {};
     if (bt.shake > 0 && G.save.settings.shake) {
       ctx.translate((Math.random() - 0.5) * bt.shake, (Math.random() - 0.5) * bt.shake);
     }
-    ctx.drawImage(D.getBg(bt.era, GROUND), 0, 0);
+    ctx.drawImage(D.getBg(bt.era, GROUND), 0, 0, W, H);
 
     // coin collected box
     D.brackets(ctx, 9, 49, 109, 27, C.blue, 0.85, 2.2);
@@ -1913,6 +2053,10 @@ var G = {};
       }
       if (afford) G.hits.push({ x, y, w: cw, h: H - y, fn: () => { bt.selectedCard = i; spawnPlayer(i); } });
     }
+    // First-battle hint (tutSpawn previously set but never drawn)
+    if (bt.tutSpawn && countAlive(bt.allies) === 0) {
+      D.txt(ctx, 'Tap a warrior card to spawn!', W / 2, BAR_Y - ch - 24, 12, C.blue, 'center', '700');
+    }
     // pause / home button bottom-left
     D.blueButton(ctx, 8, BAR_Y + 46, 46, 26, 'MENU', { size: 9, fill: '#0A6466', border: '#084F51' });
     G.hits.push({ x: 8, y: BAR_Y + 46, w: 46, h: 26, fn: () => { G.save.lastTab = 'battle'; G.screen = 'mobs'; G.subTab = 'base'; SFX.click(); } });
@@ -1931,7 +2075,7 @@ var G = {};
     ctx.restore();
   }
 
-  window.BATTLE = { start, update, render, spawnPlayer, usePower, finish, GROUND, BAR_Y, LEFT_BASE_X, RIGHT_BASE_X };
+  window.BATTLE = { start, update, render, spawnPlayer, usePower, finish, refreshBonuses, GROUND, BAR_Y, LEFT_BASE_X, RIGHT_BASE_X };
 })();
 
 
@@ -1943,6 +2087,11 @@ var G = {};
   const C = EOD.COLORS, D = DRAW, B = BATTLE;
   const W = EOD.W, H = EOD.H;
   const CONTENT_TOP = 40, CONTENT_BOT = H - 48;
+  const SCROLLABLE_SCREENS = new Set(['shop', 'daily', 'mobs', 'cards', 'levels', 'settings']);
+  function dayStart(key) {
+    const p = String(key || '').split('-').map(Number);
+    return new Date(p[0] || 1970, (p[1] || 1) - 1, p[2] || 1);
+  }
 
   G.save = EOD.load();
   G.screen = 'battle';
@@ -1959,6 +2108,10 @@ var G = {};
   G.time = 0;
   G.wheel = null;
   G.result = null;
+  G.scrollVel = 0;
+  G.saveTimer = 0;
+  G.resultHitStart = 0;
+  G.modalHitStart = 0;
 
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
@@ -1972,6 +2125,7 @@ var G = {};
     canvas.width = Math.round(W * dpr * scale);
     canvas.height = Math.round(H * dpr * scale);
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+    if (D.setBgScale) D.setBgScale(dpr * scale); // keep cached backgrounds sharp
   }
   window.addEventListener('resize', resize);
   resize();
@@ -1993,15 +2147,18 @@ var G = {};
   function switchScreen(name) {
     if (G.screen !== name) {
       G.scrollY = 0;
+      G.scrollVel = 0;
       G.prevScreen = G.screen;
     }
     G.screen = name;
     G.modal = null;
+    // Returning to a paused battle picks up card upgrades bought meanwhile.
+    if (name === 'battle') B.refreshBonuses();
     SFX.click();
   }
   function notifDots() {
     const s = G.save;
-    const canClaimDaily = !s.dailyClaimed || Object.keys(s.dailyClaimed).length < EOD.DAILY_DEFS.length;
+    const canClaimDaily = EOD.DAILY_DEFS.some(d => !s.dailyClaimed[d.id] && (s.daily[d.id] || 0) >= d.goal);
     let upgradeable = false;
     for (const k in s.cards) {
       if (s.cards[k] && s.cards[k].owned && s.cards[k].level * 20 <= s.gems) upgradeable = true;
@@ -2046,7 +2203,12 @@ var G = {};
     D.blueButton(ctx, 110, 132 + sy, 140, 26, canGift ? 'CLAIM REWARD' : 'CLAIMED TODAY',
       { size: 11, fill: canGift ? C.equipBlue : C.grey, border: canGift ? C.blueDark : C.pencilDark });
     if (canGift) hit(110, 132 + sy, 140, 26, () => {
-      const streak = (G.save.dailyGiftStreak || 0) + 1;
+      let streak = G.save.dailyGiftStreak || 0;
+      // Skipping a whole day breaks the streak instead of growing it forever.
+      const missedDay = G.save.dailyGiftDay &&
+        Math.round((dayStart(EOD.todayKey()) - dayStart(G.save.dailyGiftDay)) / 86400000) > 1;
+      if (missedDay) streak = 0;
+      streak++;
       G.save.dailyGiftStreak = streak;
       G.save.dailyGiftDay = EOD.todayKey();
       const coins = 120 + streak * 40, gems = streak % 2 === 0 ? 15 : 5;
@@ -2116,7 +2278,7 @@ var G = {};
       if (owned.length) {
         const k = owned[Math.floor(Math.random() * owned.length)];
         G.save.cards[k].level++;
-        toast(EOD.CARD_DEFS.find(c => c.id === k).name + ' upgraded to Lv.' + G.save.cards[k].level + '!');
+        toast(EOD.CARD_BY_ID[k].name + ' upgraded to Lv.' + G.save.cards[k].level + '!');
       } else toast('All cards maxed! +20 gems');
       G.save.gems += owned.length ? 0 : 20;
       EOD.save(G.save); SFX.upgrade();
@@ -2368,7 +2530,7 @@ var G = {};
         D.brackets(ctx, x, y, 70, 70, C.blue, 0.6, 2);
         D.drawCardIcon(ctx, 'up', x + 35, y + 35, 22, C.blueSoft);
       } else {
-        const def = EOD.CARD_DEFS.find(c => c.id === cid);
+        const def = EOD.CARD_BY_ID[cid];
         ctx.fillStyle = '#FFFFFF';
         D.roundRectPath(ctx, x, y, 70, 70, 7); ctx.fill();
         D.sketchRoundRect(ctx, x, y, 70, 70, 7, C.blue, 2.2, null, 1200 + i, 0.7);
@@ -2384,7 +2546,7 @@ var G = {};
       }
     }
     // detail panel
-    const def = EOD.CARD_DEFS.find(c => c.id === G.selectedCard);
+    const def = EOD.CARD_BY_ID[G.selectedCard];
     const inst = s.cards[def.id] || { owned: false, level: 1 };
     const py = 140 + sy;
     panel(ctx, 12, py, W - 24, 96);
@@ -2564,6 +2726,7 @@ var G = {};
   function renderModal(ctx) {
     const m = G.modal;
     if (!m) return;
+    G.modalHitStart = G.hits.length; // hits registered from here on belong to the modal
     ctx.fillStyle = 'rgba(10,30,40,0.6)';
     ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#FFFFFF';
@@ -2594,6 +2757,18 @@ var G = {};
   function update(dt) {
     G.time += dt;
     if (G.toast) G.toast.life -= dt;
+    // Scroll momentum after a flick (decays per fixed step, stops at bounds).
+    if (!ptr && Math.abs(G.scrollVel) > 0.4 && SCROLLABLE_SCREENS.has(G.screen) && !G.result) {
+      G.scrollY = Math.max(0, Math.min(G.maxScroll, G.scrollY + G.scrollVel));
+      G.scrollVel *= 0.92;
+      if (G.scrollY <= 0 || G.scrollY >= G.maxScroll) G.scrollVel = 0;
+    }
+    // Autosave during battle so a crash/kill does not lose mid-battle progress.
+    G.saveTimer += dt;
+    if (G.saveTimer >= 5) {
+      G.saveTimer = 0;
+      if (G.battle && G.battle.running && !G.battle.ended) EOD.save(G.save);
+    }
     if (G.screen === 'battle' && !G.result && !G.modal) B.update(dt);
     if (G.wheel) {
       const w = G.wheel;
@@ -2637,14 +2812,13 @@ var G = {};
     G.hits = [];
     ctx.clearRect(0, 0, W, H);
     const bg = D.getPaper(W, H);
-    ctx.drawImage(bg, 0, 0);
+    ctx.drawImage(bg, 0, 0, W, H);
 
     if (G.screen === 'battle') {
       B.render(ctx);
       D.header(ctx, 'Battle', true);
-      // home / settings from battle header
+      // home from battle header (gear is registered globally below)
       hit(4, 0, 30, 40, () => { switchScreen('mobs'); G.subTab = 'base'; });
-      hit(326, 0, 34, 40, () => switchScreen('settings'));
     } else if (G.screen === 'shop') renderShop(ctx);
     else if (G.screen === 'daily') renderDaily(ctx);
     else if (G.screen === 'mobs') renderMobsScreen(ctx);
@@ -2652,7 +2826,11 @@ var G = {};
     else if (G.screen === 'levels') renderLevels(ctx);
     else if (G.screen === 'settings') renderSettings(ctx);
 
-    if (G.result) renderResult(ctx);
+    // The header gear is drawn on every screen but was previously only wired
+    // up in battle; register it once here (overlays below still block it).
+    if (G.screen !== 'settings') hit(326, 0, 34, 40, () => switchScreen('settings'));
+
+    if (G.result) { G.resultHitStart = G.hits.length; renderResult(ctx); }
     renderModal(ctx);
     renderToast(ctx);
   }
@@ -2673,13 +2851,15 @@ var G = {};
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     const p = toLocal(e);
     ptr = { x: p.x, y: p.y, sx: p.x, sy: p.y, moved: false };
+    G.scrollVel = 0;
   });
   canvas.addEventListener('pointermove', e => {
     if (!ptr) return;
     const p = toLocal(e);
     const dy = p.y - ptr.y;
-    if (Math.abs(p.y - ptr.sy) > 10 && (G.screen === 'shop' || G.screen === 'daily' || G.screen === 'mobs' || G.screen === 'cards' || G.screen === 'levels' || G.screen === 'settings')) {
+    if (Math.abs(p.y - ptr.sy) > 10 && SCROLLABLE_SCREENS.has(G.screen)) {
       ptr.moved = true;
+      G.scrollVel = -dy; // flick velocity, consumed as momentum in update()
       G.scrollY = Math.max(0, Math.min(G.maxScroll, G.scrollY - dy));
     }
     ptr.x = p.x; ptr.y = p.y;
@@ -2691,8 +2871,11 @@ var G = {};
     ptr = null;
     if (moved) return;
     haptic(8);
-    // hit testing in reverse draw order
-    for (let i = G.hits.length - 1; i >= 0; i--) {
+    // Hit testing in reverse draw order. While a modal/result overlay is
+    // open, only the hits registered by that overlay may respond - taps
+    // must not fall through to buttons drawn underneath it.
+    const hitStart = G.modal ? (G.modalHitStart || 0) : (G.result ? (G.resultHitStart || 0) : 0);
+    for (let i = G.hits.length - 1; i >= hitStart; i--) {
       const h = G.hits[i];
       if (h.circle) {
         const c = h.circle;
