@@ -1,0 +1,25 @@
+name: Build & Verify
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node tools/build.mjs
+      - name: Install Chromium for smoke test
+        run: sudo apt-get update && sudo apt-get install -y chromium-browser
+      - run: node tools/verify.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evolve-or-die-html5
+          path: |
+            dist/evolve-or-die.html
+            dist/web/

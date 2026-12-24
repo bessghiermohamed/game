@@ -1,0 +1,16 @@
+{
+  "name": "evolve-or-die",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Evolve or Die: Warrior Battle — HTML5 Canvas stickman army evolution game for Android & desktop",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "serve": "python3 -m http.server 8080",
+    "verify": "node tools/verify.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": ["html5", "canvas", "game", "stickman", "android", "offline"]
+}
