@@ -31,6 +31,7 @@ try {
     try { tabs = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); if (tabs.length) break; } catch {}
     await sleep(150);
   }
+  if (!tabs || !tabs.length) throw new Error(`Chromium DevTools did not start (binary: ${browser})`);
   const page = tabs.find(t => t.type === 'page');
   ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise(r => ws.onopen = r);
