@@ -1,0 +1,122 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Version name shown in Android settings'
+        required: false
+        default: '2.0.0'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: Build installable APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Android SDK (API 36)
+        run: |
+          ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          SDKMGR="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -n1)"
+          if [ -z "$SDKMGR" ]; then
+            echo "::error::Android SDK cmdline-tools not found on runner"
+            exit 1
+          fi
+          echo "$(dirname "$SDKMGR")" >> "$GITHUB_PATH"
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          "$SDKMGR" --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Build & verify web bundle
+        run: |
+          npm run build
+          npm run verify
+
+      - name: Create Capacitor Android project
+        run: |
+          npm install --no-audit --no-fund @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
+          npx cap init "Evolve or Die" com.bessghiermohamed.evolveordie --web-dir=dist/web
+          npx cap add android
+          python3 tools/configure_android.py
+          npx cap sync android
+
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS="$GITHUB_WORKSPACE/android/app/eod-release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+            echo "EOD_KEYSTORE=$KS" >> "$GITHUB_ENV"
+            echo "EOD_STORE_PASS=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "EOD_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "EOD_KEY_PASS=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Using repository signing keystore"
+          else
+            keytool -genkeypair -v -keystore "$KS" -alias eod \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=Evolve or Die, OU=Games, O=WorkBuddy, L=Unknown, ST=Unknown, C=US"
+            echo "EOD_KEYSTORE=$KS" >> "$GITHUB_ENV"
+            echo "EOD_STORE_PASS=android" >> "$GITHUB_ENV"
+            echo "EOD_KEY_ALIAS=eod" >> "$GITHUB_ENV"
+            echo "EOD_KEY_PASS=android" >> "$GITHUB_ENV"
+            echo "::notice::No keystore secrets configured; generated an ephemeral signing key for this build."
+          fi
+          echo "EOD_VERSION_NAME=${{ github.event.inputs.version_name || '2.0.0' }}" >> "$GITHUB_ENV"
+          echo "EOD_VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
+          python3 tools/configure_android.py
+
+      - name: Assemble APKs
+        working-directory: android
+        run: ./gradlew assembleDebug assembleRelease --no-daemon
+
+      - name: Collect APKs
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/evolve-or-die-debug.apk
+          cp android/app/build/outputs/apk/release/app-release.apk out/evolve-or-die-release.apk
+          ls -lh out/
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: evolve-or-die-apk
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Attach APKs to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" out/*.apk \
+            --title "Evolve or Die ${GITHUB_REF_NAME}" --generate-notes \
+            || gh release upload "${GITHUB_REF_NAME}" out/*.apk --clobber

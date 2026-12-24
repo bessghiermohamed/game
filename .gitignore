@@ -4,3 +4,8 @@ node_modules/
 .idea/
 .vscode/
 coverage/
+/android/
+*.jks
+*.keystore
+__pycache__/
+*.pyc
