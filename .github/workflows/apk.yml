@@ -93,11 +93,12 @@ jobs:
             echo "::notice::No keystore secrets configured; generated an ephemeral signing key for this build."
           fi
           keytool -importkeystore -srckeystore "$KS" -srcstoretype PKCS12 \
-            -srcstorepass "$EOD_STORE_PASS" -srckeypass "$EOD_KEY_PASS" \
+            -srcstorepass "$STORE_PASSWORD" -srckeypass "$KEY_PASSWORD" \
             -destkeystore "$RUNNER_TEMP/eod-key-check.jks" -deststoretype JKS \
-            -deststorepass "$EOD_STORE_PASS" -destkeypass "$EOD_KEY_PASS" \
-            -alias "$EOD_KEY_ALIAS" -noprompt > /dev/null
+            -deststorepass "$STORE_PASSWORD" -destkeypass "$KEY_PASSWORD" \
+            -alias "$KEY_ALIAS" -noprompt
           echo "Signing key verified"
+          echo "Keystore SHA256: $(sha256sum "$KS" | cut -d' ' -f1)"
           echo "EOD_VERSION_NAME=${{ github.event.inputs.version_name || '2.0.0' }}" >> "$GITHUB_ENV"
           echo "EOD_VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
           python3 tools/configure_android.py
