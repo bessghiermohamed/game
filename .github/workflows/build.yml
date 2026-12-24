@@ -12,7 +12,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # verify.mjs uses the global WebSocket client (stable in Node >= 22,
+          # behind --experimental-websocket in Node 20) — keep this on 22 like
+          # apk.yml, otherwise the Chromium smoke step always fails.
+          node-version: '22'
       - run: node tools/build.mjs
       - name: Node smoke test (no browser needed)
         run: npm run test

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 /* Dependency-free smoke test using headless Chromium via DevTools Protocol.
+   Requires Node >= 22 (global WebSocket client; Node 20 needs the
+   --experimental-websocket flag) — CI pins Node 22 for this step.
    Usage: node tools/verify.mjs [file:///path/to/evolve-or-die.html] */
 import { spawn, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
