@@ -55,6 +55,7 @@ jobs:
 
       - name: Build & verify web bundle
         run: |
+          npm test
           npm run build
           npm run verify
           node tools/verify.mjs dist/web/index.html

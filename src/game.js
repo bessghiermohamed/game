@@ -4,6 +4,11 @@
   const C = EOD.COLORS, D = DRAW, B = BATTLE;
   const W = EOD.W, H = EOD.H;
   const CONTENT_TOP = 40, CONTENT_BOT = H - 48;
+  const SCROLLABLE_SCREENS = new Set(['shop', 'daily', 'mobs', 'cards', 'levels', 'settings']);
+  function dayStart(key) {
+    const p = String(key || '').split('-').map(Number);
+    return new Date(p[0] || 1970, (p[1] || 1) - 1, p[2] || 1);
+  }
 
   G.save = EOD.load();
   G.screen = 'battle';
@@ -20,6 +25,10 @@
   G.time = 0;
   G.wheel = null;
   G.result = null;
+  G.scrollVel = 0;
+  G.saveTimer = 0;
+  G.resultHitStart = 0;
+  G.modalHitStart = 0;
 
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
@@ -33,6 +42,7 @@
     canvas.width = Math.round(W * dpr * scale);
     canvas.height = Math.round(H * dpr * scale);
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+    if (D.setBgScale) D.setBgScale(dpr * scale); // keep cached backgrounds sharp
   }
   window.addEventListener('resize', resize);
   resize();
@@ -54,15 +64,18 @@
   function switchScreen(name) {
     if (G.screen !== name) {
       G.scrollY = 0;
+      G.scrollVel = 0;
       G.prevScreen = G.screen;
     }
     G.screen = name;
     G.modal = null;
+    // Returning to a paused battle picks up card upgrades bought meanwhile.
+    if (name === 'battle') B.refreshBonuses();
     SFX.click();
   }
   function notifDots() {
     const s = G.save;
-    const canClaimDaily = !s.dailyClaimed || Object.keys(s.dailyClaimed).length < EOD.DAILY_DEFS.length;
+    const canClaimDaily = EOD.DAILY_DEFS.some(d => !s.dailyClaimed[d.id] && (s.daily[d.id] || 0) >= d.goal);
     let upgradeable = false;
     for (const k in s.cards) {
       if (s.cards[k] && s.cards[k].owned && s.cards[k].level < EOD.CARD_MAX && s.cards[k].level * 20 <= s.gems) upgradeable = true;
@@ -112,7 +125,12 @@
     D.blueButton(ctx, 110, 132 + sy, 140, 26, canGift ? 'CLAIM REWARD' : 'CLAIMED TODAY',
       { size: 11, fill: canGift ? C.equipBlue : C.grey, border: canGift ? C.blueDark : C.pencilDark });
     if (canGift) hit(110, 132 + sy, 140, 26, () => {
-      const streak = (G.save.dailyGiftStreak || 0) + 1;
+      let streak = G.save.dailyGiftStreak || 0;
+      // Skipping a whole day breaks the streak instead of growing it forever.
+      const missedDay = G.save.dailyGiftDay &&
+        Math.round((dayStart(EOD.todayKey()) - dayStart(G.save.dailyGiftDay)) / 86400000) > 1;
+      if (missedDay) streak = 0;
+      streak++;
       G.save.dailyGiftStreak = streak;
       G.save.dailyGiftDay = EOD.todayKey();
       const coins = 120 + streak * 40, gems = streak % 2 === 0 ? 15 : 5;
@@ -185,7 +203,7 @@
       if (owned.length) {
         const k = owned[Math.floor(Math.random() * owned.length)];
         G.save.cards[k].level++;
-        toast(EOD.CARD_DEFS.find(c => c.id === k).name + ' upgraded to Lv.' + G.save.cards[k].level + '!');
+        toast(EOD.CARD_BY_ID[k].name + ' upgraded to Lv.' + G.save.cards[k].level + '!');
       } else toast('All cards maxed! +20 gems');
       G.save.gems += owned.length ? 0 : 20;
       EOD.save(G.save); SFX.upgrade();
@@ -453,7 +471,7 @@
         D.brackets(ctx, x, y, 70, 70, C.blue, 0.6, 2);
         D.drawCardIcon(ctx, 'up', x + 35, y + 35, 22, C.blueSoft);
       } else {
-        const def = EOD.CARD_DEFS.find(c => c.id === cid);
+        const def = EOD.CARD_BY_ID[cid];
         ctx.fillStyle = '#FFFFFF';
         D.roundRectPath(ctx, x, y, 70, 70, 7); ctx.fill();
         D.sketchRoundRect(ctx, x, y, 70, 70, 7, C.blue, 2.2, null, 1200 + i, 0.7);
@@ -469,7 +487,7 @@
       }
     }
     // detail panel
-    const def = EOD.CARD_DEFS.find(c => c.id === G.selectedCard);
+    const def = EOD.CARD_BY_ID[G.selectedCard];
     const inst = s.cards[def.id] || { owned: false, level: 1 };
     const py = 140 + sy;
     panel(ctx, 12, py, W - 24, 96);
@@ -651,6 +669,7 @@
   function renderModal(ctx) {
     const m = G.modal;
     if (!m) return;
+    G.modalHitStart = G.hits.length; // hits registered from here on belong to the modal
     ctx.fillStyle = 'rgba(10,30,40,0.6)';
     ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#FFFFFF';
@@ -699,8 +718,14 @@
   function update(dt) {
     G.time += dt;
     if (G.toast) G.toast.life -= dt;
+    // Scroll momentum after a flick (decays per fixed step, stops at bounds).
+    if (!ptr && Math.abs(G.scrollVel) > 0.4 && SCROLLABLE_SCREENS.has(G.screen) && !G.result) {
+      G.scrollY = Math.max(0, Math.min(G.maxScroll, G.scrollY + G.scrollVel));
+      G.scrollVel *= 0.92;
+      if (G.scrollY <= 0 || G.scrollY >= G.maxScroll) G.scrollVel = 0;
+    }
     if (G.screen === 'battle' && !G.result && !G.modal) B.update(dt);
-    // Periodic autosave (every 5s) so mid-battle progress survives unexpected tab/process kills
+    // Single periodic autosave (every 5s) so a crash/kill never loses recent progress.
     G.saveTimer = (G.saveTimer || 0) + dt;
     if (G.saveTimer >= 5) { G.saveTimer = 0; EOD.save(G.save); }
     if (G.wheel) {
@@ -742,12 +767,12 @@
     G.hits = [];
     ctx.clearRect(0, 0, W, H);
     const bg = D.getPaper(W, H);
-    ctx.drawImage(bg, 0, 0);
+    ctx.drawImage(bg, 0, 0, W, H);
 
     if (G.screen === 'battle') {
       B.render(ctx);
       D.header(ctx, 'Battle', true);
-      // home button from battle header
+      // home from battle header (gear is registered globally below)
       hit(4, 0, 30, 40, () => { switchScreen('mobs'); G.subTab = 'base'; });
     } else if (G.screen === 'shop') renderShop(ctx);
     else if (G.screen === 'daily') renderDaily(ctx);
@@ -756,12 +781,11 @@
     else if (G.screen === 'levels') renderLevels(ctx);
     else if (G.screen === 'settings') renderSettings(ctx);
 
-    // Settings gear is drawn by D.header on every screen -> make it functional everywhere
-    if (G.screen !== 'settings' && G.screen !== 'result' && !G.modal && !G.result) {
-      hit(324, 0, 36, 40, () => switchScreen('settings'));
-    }
+    // The header gear is drawn on every screen -> functional everywhere
+    // (modal/result overlays block it via hitStart below).
+    if (G.screen !== 'settings') hit(326, 0, 34, 40, () => switchScreen('settings'));
 
-    if (G.result) renderResult(ctx);
+    if (G.result) { G.resultHitStart = G.hits.length; renderResult(ctx); }
     renderModal(ctx);
     renderToast(ctx);
   }
@@ -782,13 +806,15 @@
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     const p = toLocal(e);
     ptr = { x: p.x, y: p.y, sx: p.x, sy: p.y, moved: false };
+    G.scrollVel = 0;
   });
   canvas.addEventListener('pointermove', e => {
     if (!ptr) return;
     const p = toLocal(e);
     const dy = p.y - ptr.y;
-    if (Math.abs(p.y - ptr.sy) > 10 && (G.screen === 'shop' || G.screen === 'daily' || G.screen === 'mobs' || G.screen === 'cards' || G.screen === 'levels' || G.screen === 'settings')) {
+    if (Math.abs(p.y - ptr.sy) > 10 && SCROLLABLE_SCREENS.has(G.screen)) {
       ptr.moved = true;
+      G.scrollVel = -dy; // flick velocity, consumed as momentum in update()
       G.scrollY = Math.max(0, Math.min(G.maxScroll, G.scrollY - dy));
     }
     ptr.x = p.x; ptr.y = p.y;
@@ -800,8 +826,11 @@
     ptr = null;
     if (moved) return;
     haptic(8);
-    // hit testing in reverse draw order
-    for (let i = G.hits.length - 1; i >= 0; i--) {
+    // Hit testing in reverse draw order. While a modal/result overlay is
+    // open, only the hits registered by that overlay may respond - taps
+    // must not fall through to buttons drawn underneath it.
+    const hitStart = G.modal ? (G.modalHitStart || 0) : (G.result ? (G.resultHitStart || 0) : 0);
+    for (let i = G.hits.length - 1; i >= hitStart; i--) {
       const h = G.hits[i];
       if (h.circle) {
         const c = h.circle;

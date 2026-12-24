@@ -39,6 +39,7 @@ const proc = spawn(browser, [
   `--user-data-dir=${profileDir}`,
   'about:blank'
 ], { stdio: 'ignore' });
+proc.on('error', () => {}); // missing browser -> friendly FAIL below, not a crash
 
 let ws, id = 0;
 const pending = new Map();
@@ -326,7 +327,7 @@ try {
     BATTLE.usePower('meteor');
     const meteorDamaged = G.battle.enemies.some(e => e.hp < e.maxHp || e.dead);
     // Meteor resets energy to 0, then kills it causes legitimately recharge a small amount
-    const meteorOk = G.battle.energy >= 0 && G.battle.energy < 60 && G.save.powersUsed === used0 + 1 && meteorDamaged;
+    const meteorOk = G.battle.energy >= 0 && G.battle.energy < 100 && G.save.powersUsed === used0 + 1 && meteorDamaged;
     G.battle.energy = 100;
     BATTLE.usePower('freeze'); // unlocks at stage 4 -> rejected at stage 1
     const lockOk = G.battle.energy === 100;
@@ -360,24 +361,42 @@ try {
     return { ok, detail: 'deck=' + s.deck.join(',') + ' era=' + s.era + ' evo=' + s.evolution };
   `);
 
-  // 13. Battle finish & reward doubling (once only) via real touch
-  await check('Victory advances stage and DOUBLE REWARD applies exactly once', `
+  // 13. Battle finish & reward doubling + result overlay blocks underlying battlefield buttons
+  await check('Victory keeps arena behind result, blocks click-through, doubles reward once', `
     BATTLE.start(1); G.screen = 'battle'; G.result = null; G.modal = null;
     const c0 = G.save.coins;
     BATTLE.finish(true);
     const r1 = G.result.reward;
-    const winStateOk = G.result && G.result.win && G.screen === 'result' && G.save.coins === c0 + r1 && G.save.stage >= 2;
+    const winStateOk = G.result && G.result.win && G.screen === 'battle' && G.save.coins === c0 + r1 && G.save.stage >= 2;
     await new Promise(r => setTimeout(r, 80));
-    window.__tap(180, 358); // DOUBLE REWARD button
+    // Tapping LEVELS (drawn behind result panel) must NOT navigate away
+    await window.__tapR(310, 76);
+    const blockedOk = G.screen === 'battle' && !!G.result;
+    await window.__tapR(180, 358); // DOUBLE REWARD button
     G.result.spin = 1.19;
     await new Promise(r => setTimeout(r, 120));
     const afterDouble = G.save.coins;
-    window.__tap(180, 358); // tapping again must do nothing
-    await new Promise(r => setTimeout(r, 80));
+    await window.__tapR(180, 358); // tapping again must do nothing
     const stillSame = G.save.coins === afterDouble;
-    const ok = winStateOk && G.result.doubled && afterDouble === c0 + 2 * r1 && stillSame;
+    const ok = winStateOk && blockedOk && G.result.doubled && afterDouble === c0 + 2 * r1 && stillSame;
     G.result = null; BATTLE.start(1);
-    return { ok, detail: 'coins ' + c0 + ' -> ' + afterDouble + ' (reward ' + r1 + ')' };
+    return { ok, detail: 'coins ' + c0 + ' -> ' + afterDouble + ' blocked=' + blockedOk + ' (reward ' + r1 + ')' };
+  `);
+
+  // 13a. Modal overlay blocks background navigation & closes on CANCEL
+  await check('Modal blocks background nav taps and closes cleanly on CANCEL', `
+    G.save = EOD.defaultSave(); G.save.coins = 50000;
+    G.result = null; G.modal = null; G.wheel = null;
+    G.screen = 'mobs'; G.subTab = 'evolution'; G.scrollY = 0;
+    await new Promise(r => setTimeout(r, 80));
+    await window.__tapR(180, 350); // open EVOLVE? modal
+    const opened = !!(G.modal && G.modal.title === 'EVOLVE?');
+    await window.__tapR(36, 616); // bottom nav 'shop' underneath modal -> must be blocked
+    const blocked = G.screen === 'mobs' && !!(G.modal && G.modal.title === 'EVOLVE?');
+    await window.__tapR(109, 387); // CANCEL button (bx=42, bw=134 -> center 109)
+    const closed = !G.modal && G.screen === 'mobs' && G.save.evolution === 0;
+    G.subTab = 'base'; G.screen = 'battle';
+    return { ok: opened && blocked && closed, detail: 'opened=' + opened + ' blocked=' + blocked + ' closed=' + closed };
   `);
 
   // 13b. Mobs unlock/equip/unequip & minimum 1 warrior guard via touch

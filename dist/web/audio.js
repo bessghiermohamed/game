@@ -27,7 +27,16 @@
       ctx = new AC();
       master = ctx.createGain();
       master.gain.value = 0.9;
-      master.connect(ctx.destination);
+      // Limiter: many simultaneous hits/explosions can clip badly on cheap
+      // phone speakers; a compressor keeps the mix clean at negligible cost.
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -18;
+      limiter.knee.value = 20;
+      limiter.ratio.value = 8;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.24;
+      master.connect(limiter);
+      limiter.connect(ctx.destination);
       musicGain = ctx.createGain();
       musicGain.gain.value = 0.16;
       musicGain.connect(master);

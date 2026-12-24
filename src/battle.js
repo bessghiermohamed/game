@@ -16,9 +16,32 @@
     { name: 'Mech', hp: 210, dmg: 34, range: 150, speed: 22, cd: 1.35, weapon: 'laser', size: 1.3, reward: 42 },
     { name: 'Boss', hp: 800, dmg: 46, range: 52, speed: 19, cd: 1.4, weapon: 'titan', size: 1.9, boss: true, reward: 220 }
   ];
+  const ENEMY_BY_NAME = {};
+  ENEMY_TYPES.forEach(e => { ENEMY_BY_NAME[e.name] = e; });
+  let unitSeq = 0;
 
   function b() { return G.battle; }
-  function bonuses() { return EOD.cardBonuses(); }
+  // Card bonuses are snapshotted once per battle (and refreshed when the
+  // player re-enters the battle screen) instead of being rebuilt on every
+  // damage/heal/energy call in the hot path.
+  function bonuses() {
+    const bt = G.battle;
+    return (bt && bt.bonusCache) || EOD.cardBonuses();
+  }
+  function refreshBonuses() {
+    const bt = G.battle;
+    if (bt) bt.bonusCache = EOD.cardBonuses();
+  }
+  function countAlive(list) {
+    let n = 0;
+    for (const u of list) if (!u.dead) n++;
+    return n;
+  }
+  // Bound transient FX arrays so pathological spam (meteors + splash + ...)
+  // cannot grow memory unbounded on long battles.
+  function trimFx(arr, max) {
+    if (arr.length > max) arr.splice(0, arr.length - max);
+  }
 
   function start(stage) {
     const s = G.save;
@@ -34,7 +57,7 @@
       stage, era: era.id, diff, stageScale,
       running: true, ended: false, result: null,
       time: 0, meat: Math.min(maxMeat, 4), maxMeat, armyCap,
-      // Base regen 0.62/s +8% per level (additive percentage), matching "+8% / lvl" description
+      // Matches upgrade description "+8% / lvl" once: 0.62 * (1 + lvl*0.08) (old formula applied level twice)
       meatRate: 0.62 * (1 + (s.base.meatRegen || 0) * 0.08) * bonuses().meatMul,
       coinCollected: 0, coinsEarned: 0,
       playerBaseHp: baseHp, playerBaseMax: baseHp,
@@ -46,8 +69,9 @@
       shake: 0, rageTimer: 0, airstrikes: [],
       tutSuper: s.settings.tutorial && s.stats.battles === 0,
       tutSpawn: s.settings.tutorial && s.stats.battles === 0,
-      decay: 0
+      bonusCache: null
     };
+    G.battle.bonusCache = EOD.cardBonuses();
     G.screen = 'battle';
     G.prevTab = 'battle';
     G.result = null;
@@ -69,7 +93,7 @@
     const hp = Math.round(def.hp * hpMul);
     const dmg = def.dmg * dmgMul;
     return Object.assign({
-      uid: Math.random(),
+      uid: ++unitSeq,
       id: def.id || def.name,
       name: def.name,
       side,
@@ -98,7 +122,7 @@
     const id = G.save.deck[index];
     const def = EOD.UNIT_BY_ID[id];
     if (!def) return;
-    if (bt.allies.filter(u => !u.dead).length >= bt.armyCap) { toast('Army limit reached! Upgrade Army limit in Base.'); SFX.error(); return; }
+    if (countAlive(bt.allies) >= bt.armyCap) { toast('Army limit reached! Upgrade Army limit in Base.'); SFX.error(); return; }
     if (bt.meat < def.cost) { SFX.error(); toast('Not enough Meat'); return; }
     if (bt.spawnCd > 0) return;
     bt.meat -= def.cost;
@@ -113,7 +137,9 @@
   }
 
   function addFloater(text, x, y, color, size, vy) {
-    b().floaters.push({ text, x, y, color: color || C.ink, size: size || 12, life: 0.9, max: 0.9, vy: vy == null ? -28 : vy });
+    const bt = b(); if (!bt) return;
+    bt.floaters.push({ text, x, y, color: color || C.ink, size: size || 12, life: 0.9, max: 0.9, vy: vy == null ? -28 : vy });
+    trimFx(bt.floaters, 80);
   }
   function addParticles(x, y, color, n, spread) {
     const bt = b(); if (!bt) return;
@@ -125,12 +151,17 @@
         color, life: 0.35 + Math.random() * 0.35, max: 0.7
       });
     }
+    trimFx(bt.particles, 500);
   }
   function addRing(x, y, r, color, life) {
-    b().effects.push({ type: 'ring', x, y, r: 4, maxR: r, color, life: life || 0.45, max: life || 0.45 });
+    const bt = b(); if (!bt) return;
+    bt.effects.push({ type: 'ring', x, y, r: 4, maxR: r, color, life: life || 0.45, max: life || 0.45 });
+    trimFx(bt.effects, 120);
   }
   function addBolt(x1, y1, x2, y2, color) {
-    b().effects.push({ type: 'bolt', x1, y1, x2, y2, color: color || C.purple, life: 0.28, max: 0.28 });
+    const bt = b(); if (!bt) return;
+    bt.effects.push({ type: 'bolt', x1, y1, x2, y2, color: color || C.purple, life: 0.28, max: 0.28 });
+    trimFx(bt.effects, 120);
   }
 
   function bumpDaily(key, n) {
@@ -144,6 +175,7 @@
 
   function damageUnit(u, amount, fromSide, isCrit) {
     if (u.dead || amount <= 0) return;
+    if (G.battle && G.battle.ended) return; // battle already decided this tick
     // Armor reduces damage taken by the player's OWN units (u.side === 'left'), never enemy units.
     const armor = u.side === 'left' ? bonuses().armor : 0;
     const final = Math.max(1, Math.round(amount * (1 - armor)));
@@ -165,7 +197,6 @@
         G.battle.coinCollected += coinGain;
         G.save.stats.coinsCollected += coinGain;
         bumpDaily('coins', coinGain);
-        G.save.meat = Math.min(G.battle.maxMeat, G.save.meat + 0); // meat stays battle-local
         G.battle.meat = Math.min(G.battle.maxMeat, G.battle.meat + (u.boss ? 4 : 0.35));
         addFloater('+' + coinGain + ' $', u.x, u.y - 62 * u.size, C.goldDark, 12);
         addParticles(u.x, u.y - 8, C.gold, 3, 0.8);
@@ -193,12 +224,12 @@
     const isBoss = bt.wave % 5 === 0;
     for (let i = 0; i < count; i++) {
       const name = pool[Math.floor(Math.random() * pool.length)];
-      const def = ENEMY_TYPES.find(e => e.name === name);
+      const def = ENEMY_BY_NAME[name];
       const u = makeUnit(def, 'right', RIGHT_BASE_X - 22 - Math.random() * 30 - i * 2);
       bt.enemies.push(u);
     }
     if (isBoss) {
-      const bossDef = ENEMY_TYPES.find(e => e.name === 'Boss');
+      const bossDef = ENEMY_BY_NAME['Boss'];
       const boss = makeUnit(bossDef, 'right', RIGHT_BASE_X - 24);
       // makeUnit already applied stageScale & diff; apply only the boss stage bonus here (no diff^2)
       boss.hp = Math.round(boss.hp * (1 + bt.stage * 0.14));
@@ -235,6 +266,7 @@
         side: u.side, splash: u.splash, speed: u.weapon === 'bow' ? 290 : 530,
         weapon: u.weapon, life: 1.5
       });
+      trimFx(bt.shots, 300);
       SFX.shoot();
     } else {
       if (isBase) {
@@ -334,6 +366,7 @@
     // prune dead after fade
     bt.allies = bt.allies.filter(u => !u.dead || u.deadT < 1.4);
     bt.enemies = bt.enemies.filter(u => !u.dead || u.deadT < 1.4);
+    if (bt.ended) return; // a base may have fallen mid-tick (see finish)
 
     // projectiles (home onto live targets; expire harmlessly if they time out mid-flight)
     for (const p of bt.shots) {
@@ -367,6 +400,7 @@
       }
     }
     bt.shots = bt.shots.filter(p => !p.done);
+    if (bt.ended) return;
 
     // particles / floaters / effects
     for (const p of bt.particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 240 * dt; }
@@ -387,11 +421,12 @@
         addParticles(bx, GROUND - 14, C.goldDark, 14, 1.8);
         SFX.explode();
         bt.shake = 4;
-        for (const e of bt.enemies) if (!e.dead && Math.abs(e.x - bx) < 52) damageUnit(e, 95 + bt.stage * 8, 'left', false);
-        if (Math.abs(RIGHT_BASE_X - bx) < 52) damageBase('right', 45 + bt.stage * 5);
+        for (const e of bt.enemies) if (!e.dead && Math.abs(e.x - bx) < 52) damageUnit(e, (95 + bt.stage * 8) * bt.diff, 'left', false);
+        if (Math.abs(RIGHT_BASE_X - bx) < 52) damageBase('right', (45 + bt.stage * 5) * bt.diff);
       }
     }
-    bt.airstrikes = bt.airstrikes.filter(a => a.bombs < a.maxBombs || a.x > -60 && a.x < W + 60);
+    // Keep flying while it still has bombs or is on screen; drop once both are done.
+    bt.airstrikes = bt.airstrikes.filter(a => a.bombs < a.maxBombs || (a.x > -60 && a.x < W + 60));
   }
 
   /* ---------- SUPERPOWERS ---------- */
@@ -399,7 +434,7 @@
     const bt = b();
     if (!bt || !bt.running || bt.ended) return;
     if (bt.energy < 100) { toast('Super ability not charged yet'); SFX.error(); return; }
-    const def = EOD.POWERS.find(p => p.id === id);
+    const def = EOD.POWER_BY_ID[id];
     if (!def || bt.stage < def.unlockStage) { toast('Unlocks at Stage ' + def.unlockStage); SFX.error(); return; }
     const liveEnemies = bt.enemies.filter(u => !u.dead);
     const liveAllies = bt.allies.filter(u => !u.dead);
@@ -409,6 +444,9 @@
     bt.shake = 5;
     bumpDaily('power', 1);
     G.save.powersUsed++;
+    // Power damage scales with evolution difficulty, otherwise powers become
+    // negligible after a few evolutions while enemy HP keeps multiplying.
+    const pd = bt.diff;
     SFX.power();
     addFloater(def.name + '!', 180, 195, def.color, 18, -18);
 
@@ -419,8 +457,8 @@
         const sx = spots[i % spots.length] + (Math.random() - 0.5) * 18;
         addRing(sx, GROUND - 12, 62, C.red, 0.6);
         addParticles(sx, GROUND - 12, '#FF8A3D', 18, 2);
-        for (const e of liveEnemies) if (!e.dead && Math.abs(e.x - sx) < 62) damageUnit(e, 90 + bt.stage * 12, 'left', true);
-        if (Math.abs(RIGHT_BASE_X - sx) < 62) damageBase('right', 35);
+        for (const e of liveEnemies) if (!e.dead && Math.abs(e.x - sx) < 62) damageUnit(e, (90 + bt.stage * 12) * pd, 'left', true);
+        if (Math.abs(RIGHT_BASE_X - sx) < 62) damageBase('right', 35 * pd);
       }
     } else if (id === 'rage') {
       bt.rageTimer = 8;
@@ -446,7 +484,7 @@
       }
       const defU = EOD.UNIT_BY_ID[best.id] || EOD.UNIT_BY_ID['janitor'];
       for (let i = 0; i < 2; i++) {
-        if (bt.allies.filter(u => !u.dead).length >= bt.armyCap + 4) break;
+        if (countAlive(bt.allies) >= bt.armyCap + 4) break;
         const cl = makeUnit(defU, 'left', Math.max(58, best.x - 10 - i * 14));
         cl.hp = Math.round(cl.hp * 0.9);
         cl.maxHp = cl.hp;
@@ -463,14 +501,14 @@
       for (const e of targets) {
         if (!e.dead) {
           addBolt(prev ? prev.x : 45, prev ? prev.y - 30 : 180, e.x, e.y - 30 * e.size, '#A83CE8');
-          damageUnit(e, 60 + bt.stage * 8, 'left', false);
+          damageUnit(e, (60 + bt.stage * 8) * pd, 'left', false);
           prev = e;
         }
       }
     } else if (id === 'barrage') {
       for (const e of liveEnemies) {
         if (e.dead) continue;
-        damageUnit(e, 55 + bt.stage * 6, 'left', false);
+        damageUnit(e, (55 + bt.stage * 6) * pd, 'left', false);
         e.x = Math.min(RIGHT_BASE_X - 20, e.x + 55);
       }
       addRing(200, GROUND - 15, 160, C.gold, 0.6);
@@ -504,7 +542,9 @@
     } else SFX.lose();
     EOD.save(s);
     G.result = { win, reward, gems, doubled: false, spin: 0, stage: bt.stage };
-    G.screen = 'result';
+    // Stay on the 'battle' screen: the frozen battlefield remains visible
+    // behind the result panel instead of popping to a blank paper page.
+    // (game.js stops calling B.update while G.result is set.)
   }
 
   /* ---------- BATTLE RENDER ---------- */
@@ -580,7 +620,7 @@
     if (bt.shake > 0 && G.save.settings.shake) {
       ctx.translate((Math.random() - 0.5) * bt.shake, (Math.random() - 0.5) * bt.shake);
     }
-    ctx.drawImage(D.getBg(bt.era, GROUND), 0, 0);
+    ctx.drawImage(D.getBg(bt.era, GROUND), 0, 0, W, H);
 
     // coin collected box
     D.brackets(ctx, 9, 49, 109, 27, C.blue, 0.85, 2.2);
@@ -700,6 +740,10 @@
       // Clickable region covers card art + meat cost label, and stops above MENU / bottom edge
       if (afford) G.hits.push({ x, y, w: cw, h: (BAR_Y + 40) - y, fn: () => { bt.selectedCard = i; spawnPlayer(i); } });
     }
+    // First-battle hint (tutSpawn previously set but never drawn)
+    if (bt.tutSpawn && countAlive(bt.allies) === 0) {
+      D.txt(ctx, 'Tap a warrior card to spawn!', W / 2, BAR_Y - ch - 24, 12, C.blue, 'center', '700');
+    }
     // pause / home button bottom-left
     D.blueButton(ctx, 8, BAR_Y + 46, 46, 26, 'MENU', { size: 9, fill: '#0A6466', border: '#084F51' });
     G.hits.push({ x: 8, y: BAR_Y + 46, w: 46, h: 26, fn: () => { G.save.lastTab = 'battle'; G.screen = 'mobs'; G.subTab = 'base'; SFX.click(); } });
@@ -718,5 +762,5 @@
     ctx.restore();
   }
 
-  window.BATTLE = { start, update, render, spawnPlayer, usePower, finish, GROUND, BAR_Y, LEFT_BASE_X, RIGHT_BASE_X };
+  window.BATTLE = { start, update, render, spawnPlayer, usePower, finish, refreshBonuses, GROUND, BAR_Y, LEFT_BASE_X, RIGHT_BASE_X };
 })();

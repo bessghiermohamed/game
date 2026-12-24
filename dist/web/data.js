@@ -112,9 +112,24 @@ var G = {};
     { label: '400 Coins', coins: 400 }
   ];
 
+  const CARD_BY_ID = {};
+  CARD_DEFS.forEach(c => { CARD_BY_ID[c.id] = c; });
+  const POWER_BY_ID = {};
+  POWERS.forEach(p => { POWER_BY_ID[p.id] = p; });
+
+  // Definition tables are shared balance data: freeze them so no game code
+  // can accidentally mutate them at runtime.
+  [ERAS, UNITS, CARD_DEFS, BASE_UPGRADES, POWERS, DAILY_DEFS, WHEEL_PRIZES].forEach(list => {
+    list.forEach(item => Object.freeze(item));
+    Object.freeze(list);
+  });
+  Object.freeze(COLORS);
+
   function todayKey() {
     const d = new Date();
-    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + day;
   }
 
   function defaultSave() {
@@ -252,7 +267,7 @@ var G = {};
         for (const id of parsed.deck) {
           if (typeof id === 'string' && s.mobs.indexOf(id) >= 0 && clean.indexOf(id) < 0) clean.push(id);
         }
-        s.deck = clean;
+        s.deck = clean.slice(0, 3);
       } else {
         s.deck = s.mobs.slice(0, 3);
       }
@@ -263,10 +278,9 @@ var G = {};
       if (!s.deck.length) s.deck = s.mobs.slice(0, 3);
 
       if (Array.isArray(parsed.slots) && parsed.slots.length === 4) {
-        s.slots = parsed.slots.map(v => {
-          if (typeof v !== 'string') return null;
-          const def = CARD_DEFS.find(c => c.id === v);
-          return def && s.cards[v] && s.cards[v].owned ? v : null;
+        s.slots = parsed.slots.map((v, idx) => {
+          if (idx >= s.slotUnlocks || typeof v !== 'string') return null;
+          return CARD_BY_ID[v] && s.cards[v] && s.cards[v].owned ? v : null;
         });
         // deduplicate equipped card ids across slots
         const seen = new Set();
@@ -316,10 +330,12 @@ var G = {};
     return Math.round(def.base * Math.pow(def.scale, level));
   }
 
-  function upgradeCost(key) {
+  function upgradeCost(key, save) {
     const def = BASE_UPGRADES.find(u => u.id === key);
     if (!def) return 1e9;
-    return baseCost(def, G.save.base[key] || 0);
+    const s = save || (typeof G !== 'undefined' ? G.save : null);
+    const lvl = s && s.base ? (s.base[key] || 0) : 0;
+    return baseCost(def, lvl);
   }
 
   function eraForStage(stage) {
@@ -328,22 +344,30 @@ var G = {};
     return e;
   }
 
-  function difficultyMult() {
-    return Math.round(Math.pow(1.73, G.save.evolution) * 100) / 100;
+  function evolutionOf(save) {
+    const s = save || (typeof G !== 'undefined' ? G.save : null);
+    return s ? (Number(s.evolution) || 0) : 0;
   }
 
-  function evolveCost() {
-    return Math.round(1400 * Math.pow(1.73, G.save.evolution));
+  function difficultyMult(save) {
+    return Math.round(Math.pow(1.73, evolutionOf(save)) * 100) / 100;
   }
 
-  function cardBonuses() {
+  function evolveCost(save) {
+    return Math.round(1400 * Math.pow(1.73, evolutionOf(save)));
+  }
+
+  function cardBonuses(save) {
     const b = { healthMul: 1, damageMul: 1, speedMul: 1, meatMul: 1, coinMul: 1, crit: 0, armor: 0, superMul: 1 };
+    const s = save || (typeof G !== 'undefined' ? G.save : null);
+    if (!s || !s.slots || !s.cards) return b;
     for (let i = 0; i < 4; i++) {
-      const cid = G.save.slots[i];
+      const cid = s.slots[i];
       if (!cid) continue;
-      const def = CARD_DEFS.find(c => c.id === cid);
-      const inst = G.save.cards[cid];
+      const def = CARD_BY_ID[cid]; // O(1) instead of an array scan per call
+      const inst = s.cards[cid];
       if (!def || !inst || !inst.owned) continue;
+      // Every card stat has the same shape: "+val%" (crit/armor are additive fractions)
       const lvl = Math.max(1, Math.min(CARD_MAX, inst.level || 1));
       b[def.stat] += (lvl * def.perLevel) / 100;
     }
@@ -353,8 +377,8 @@ var G = {};
   }
 
   window.EOD = {
-    W, H, SAVE_KEY, CARD_MAX, STARTER_MOBS, COLORS, ERAS, UNITS, UNIT_BY_ID, CARD_DEFS,
-    BASE_UPGRADES, POWERS, DAILY_DEFS, WHEEL_PRIZES,
+    W, H, SAVE_KEY, CARD_MAX, STARTER_MOBS, COLORS, ERAS, UNITS, UNIT_BY_ID, CARD_DEFS, CARD_BY_ID,
+    BASE_UPGRADES, POWERS, POWER_BY_ID, DAILY_DEFS, WHEEL_PRIZES,
     todayKey, defaultSave, load, save, fmt, baseCost, upgradeCost,
     eraForStage, difficultyMult, evolveCost, cardBonuses
   };

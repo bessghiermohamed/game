@@ -5,8 +5,14 @@
   const W = EOD.W, H = EOD.H;
 
   function hash(n) {
-    let x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-    return x - Math.floor(x);
+    // Fast deterministic integer hash. The previous Math.sin version ran for
+    // every sketch segment of every frame; integer ops are much cheaper on
+    // low-end phones, and the result is stable so the wobble never flickers.
+    let x = Math.imul(Math.floor(n * 1000) ^ 0x9E3779B9, 0x85EBCA6B);
+    x ^= x >>> 13;
+    x = Math.imul(x, 0xC2B2AE35);
+    x ^= x >>> 16;
+    return (x >>> 0) / 4294967296;
   }
   function jit(seed, i, amp) {
     return (hash(seed * 13.37 + i * 91.7) - 0.5) * (amp == null ? 1.2 : amp);
@@ -429,28 +435,39 @@
     line(ctx, x - 22, y + 1, x - 6, y, col, 1.2, 126, 0.3);
   }
 
-  function getBg(era, groundY) {
-    const key = era + '_' + groundY;
+  // Backgrounds are cached, but drawing a 360px-wide cache onto a HiDPI
+  // backing store upscales it and looks blurry. Render the cache supersampled
+  // (capped at 2x for memory) and always draw it with an explicit dest size.
+  let bgScale = 1;
+  function setBgScale(s) {
+    const v = Math.max(1, Math.min(2, s || 1));
+    if (Math.abs(v - bgScale) > 0.01) {
+      bgScale = v;
+      for (const k in bgCache) delete bgCache[k];
+    }
+  }
+  function cachedCanvas(key, w, h, paint) {
     if (!bgCache[key]) {
       const cv = document.createElement('canvas');
-      cv.width = W; cv.height = H;
+      cv.width = Math.round(w * bgScale);
+      cv.height = Math.round(h * bgScale);
       const c = cv.getContext('2d');
-      paper(c, W, H);
-      drawScenery(c, era, W, groundY);
+      c.scale(bgScale, bgScale);
+      paint(c);
       bgCache[key] = cv;
     }
     return bgCache[key];
   }
 
+  function getBg(era, groundY) {
+    return cachedCanvas('bg_' + era + '_' + groundY + '_' + bgScale, W, H, c => {
+      paper(c, W, H);
+      drawScenery(c, era, W, groundY);
+    });
+  }
+
   function getPaper(w, h) {
-    const key = 'paper_' + w + '_' + h;
-    if (!bgCache[key]) {
-      const cv = document.createElement('canvas');
-      cv.width = w; cv.height = h;
-      paper(cv.getContext('2d'), w, h);
-      bgCache[key] = cv;
-    }
-    return bgCache[key];
+    return cachedCanvas('paper_' + w + '_' + h + '_' + bgScale, w, h, c => paper(c, w, h));
   }
 
   /* ---------- STICKMAN ---------- */
@@ -756,7 +773,7 @@
   window.DRAW = {
     line, poly, roundRectPath, sketchRoundRect, brackets, circle, txt,
     iconGem, iconCoin, iconMeat, drawGear, drawNavIcon, drawCardIcon, drawPowerIcon,
-    paper, getBg, getPaper, drawStickman, drawBase,
+    paper, getBg, getPaper, setBgScale, drawStickman, drawBase,
     header, bottomNav, blueButton, coinButton, purpleUpgradeButton, hash
   };
 })();

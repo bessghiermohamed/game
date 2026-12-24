@@ -14,13 +14,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-      - name: Install Chromium for functional tests
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq chromium-browser
+          node-version: '22'
       - name: Build bundles
         run: node tools/build.mjs
       - name: Fail if committed dist/ is stale relative to src/
         run: git diff --exit-code dist
+      - name: Node smoke test (no browser needed)
+        run: npm run test
+      - name: Install Chromium for functional tests
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq chromium-browser
       - name: Verify single-file standalone build
         run: node tools/verify.mjs
       - name: Verify multi-file web build
