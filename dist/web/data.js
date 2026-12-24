@@ -109,9 +109,24 @@ var G = {};
     { label: '400 Coins', coins: 400 }
   ];
 
+  const CARD_BY_ID = {};
+  CARD_DEFS.forEach(c => { CARD_BY_ID[c.id] = c; });
+  const POWER_BY_ID = {};
+  POWERS.forEach(p => { POWER_BY_ID[p.id] = p; });
+
+  // Definition tables are shared balance data: freeze them so no game code
+  // can accidentally mutate them at runtime.
+  [ERAS, UNITS, CARD_DEFS, BASE_UPGRADES, POWERS, DAILY_DEFS, WHEEL_PRIZES].forEach(list => {
+    list.forEach(item => Object.freeze(item));
+    Object.freeze(list);
+  });
+  Object.freeze(COLORS);
+
   function todayKey() {
     const d = new Date();
-    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + day;
   }
 
   function defaultSave() {
@@ -125,7 +140,9 @@ var G = {};
       evolution: 0,
       difficulty: 1,
       base: {},
-      mobs: ['janitor', 'scrapper'],
+      // Starter trio must be owned: load() filters the deck to owned mobs,
+      // so a deck entry that is not owned would leave the 3rd card empty.
+      mobs: ['janitor', 'scrapper', 'caveman'],
       deck: ['janitor', 'scrapper', 'caveman'],
       cards: {
         health: { owned: true, level: 1, equipped: true },
@@ -185,10 +202,56 @@ var G = {};
     s.settings.music = !!s.settings.music;
     s.settings.shake = s.settings.shake !== false;
     s.settings.tutorial = s.settings.tutorial !== false;
-    // Make sure deck contains only unlocked mobs and has 3 entries
-    s.mobs = s.mobs.filter(id => UNIT_BY_ID[id]);
-    if (!s.mobs.length) s.mobs = ['janitor', 'scrapper'];
-    s.deck = s.deck.filter(id => s.mobs.indexOf(id) >= 0);
+    // --- Deep sanitisation of nested collections --------------------------
+    // A hand-edited / corrupted / future save must never yield NaN stats,
+    // infinite bonuses, duplicate slots or a crash. Clamp everything.
+    if (!s.base || typeof s.base !== 'object') s.base = {};
+    BASE_UPGRADES.forEach(u => { s.base[u.id] = Math.floor(num(s.base[u.id], 0, u.max, 0)); });
+    if (!s.stats || typeof s.stats !== 'object') s.stats = {};
+    s.stats.coinsCollected = Math.floor(num(s.stats.coinsCollected, 0, 1e12, 0));
+    s.stats.wins = Math.floor(num(s.stats.wins, 0, 1e9, 0));
+    s.stats.kills = Math.floor(num(s.stats.kills, 0, 1e9, 0));
+    s.stats.battles = Math.floor(num(s.stats.battles, 0, 1e9, 0));
+    s.stats.bestStage = Math.floor(num(s.stats.bestStage, 1, 999, 1));
+    s.powersUsed = Math.floor(num(s.powersUsed, 0, 1e9, 0));
+    s.meat = num(s.meat, 0, 999, 4); // legacy field, kept clamped for compat
+    s.dailyGiftStreak = Math.floor(num(s.dailyGiftStreak, 0, 9999, 0));
+    if (typeof s.dailyGiftDay !== 'string') s.dailyGiftDay = '';
+    if (typeof s.wheelDay !== 'string') s.wheelDay = '';
+    // Cards: rebuild from known defs only, levels clamped to 1..20.
+    const rawCards = (s.cards && typeof s.cards === 'object') ? s.cards : {};
+    s.cards = {};
+    CARD_DEFS.forEach(c => {
+      const ci = rawCards[c.id];
+      if (ci && typeof ci === 'object' && (ci.owned || ci.level != null)) {
+        s.cards[c.id] = { owned: !!ci.owned, level: Math.floor(num(ci.level, 1, 20, 1)), equipped: !!ci.equipped };
+      }
+    });
+    if (!s.cards.health) s.cards.health = { owned: true, level: 1, equipped: true };
+    if (!s.cards.damage) s.cards.damage = { owned: true, level: 1, equipped: true };
+    // Daily progress / claimed: known ids only.
+    if (!s.daily || typeof s.daily !== 'object') s.daily = {};
+    const rawClaimed = (s.dailyClaimed && typeof s.dailyClaimed === 'object') ? s.dailyClaimed : {};
+    s.dailyClaimed = {};
+    DAILY_DEFS.forEach(d => {
+      s.daily[d.id] = Math.floor(num(s.daily[d.id], 0, 1e9, 0));
+      if (rawClaimed[d.id]) s.dailyClaimed[d.id] = true;
+    });
+    // Slots: known, owned, unique, inside the unlocked range; padded to 4.
+    const rawSlots = Array.isArray(s.slots) ? s.slots : [];
+    const seenSlots = {};
+    s.slots = [null, null, null, null];
+    for (let i = 0; i < 4; i++) {
+      const cid = rawSlots[i];
+      if (i < s.slotUnlocks && cid && CARD_BY_ID[cid] && s.cards[cid] && s.cards[cid].owned && !seenSlots[cid]) {
+        s.slots[i] = cid;
+        seenSlots[cid] = true;
+      }
+    }
+    // Mobs/deck: known ids only, de-duplicated, deck filled to 3 when possible.
+    s.mobs = [...new Set((Array.isArray(s.mobs) ? s.mobs : []).filter(id => UNIT_BY_ID[id]))];
+    if (!s.mobs.length) s.mobs = ['janitor', 'scrapper', 'caveman'];
+    s.deck = [...new Set((Array.isArray(s.deck) ? s.deck : []).filter(id => s.mobs.indexOf(id) >= 0))].slice(0, 3);
     for (const id of s.mobs) {
       if (s.deck.length >= 3) break;
       if (s.deck.indexOf(id) < 0) s.deck.push(id);
@@ -213,10 +276,12 @@ var G = {};
     return Math.round(def.base * Math.pow(def.scale, level));
   }
 
-  function upgradeCost(key) {
+  function upgradeCost(key, save) {
     const def = BASE_UPGRADES.find(u => u.id === key);
     if (!def) return 1e9;
-    return baseCost(def, G.save.base[key] || 0);
+    const s = save || (typeof G !== 'undefined' ? G.save : null);
+    const lvl = s && s.base ? (s.base[key] || 0) : 0;
+    return baseCost(def, lvl);
   }
 
   function eraForStage(stage) {
@@ -225,32 +290,39 @@ var G = {};
     return e;
   }
 
-  function difficultyMult() {
-    return Math.round(Math.pow(1.73, G.save.evolution) * 100) / 100;
+  function evolutionOf(save) {
+    const s = save || (typeof G !== 'undefined' ? G.save : null);
+    return s ? (Number(s.evolution) || 0) : 0;
   }
 
-  function evolveCost() {
-    return Math.round(1400 * Math.pow(1.73, G.save.evolution));
+  function difficultyMult(save) {
+    return Math.round(Math.pow(1.73, evolutionOf(save)) * 100) / 100;
   }
 
-  function cardBonuses() {
+  function evolveCost(save) {
+    return Math.round(1400 * Math.pow(1.73, evolutionOf(save)));
+  }
+
+  function cardBonuses(save) {
     const b = { healthMul: 1, damageMul: 1, speedMul: 1, meatMul: 1, coinMul: 1, crit: 0, armor: 0, superMul: 1 };
+    const s = save || (typeof G !== 'undefined' ? G.save : null);
+    if (!s || !s.slots || !s.cards) return b;
     for (let i = 0; i < 4; i++) {
-      const cid = G.save.slots[i];
+      const cid = s.slots[i];
       if (!cid) continue;
-      const def = CARD_DEFS.find(c => c.id === cid);
-      const inst = G.save.cards[cid];
+      const def = CARD_BY_ID[cid]; // O(1) instead of an array scan per call
+      const inst = s.cards[cid];
       if (!def || !inst || !inst.owned) continue;
-      const val = inst.level * def.perLevel;
-      if (def.stat === 'crit' || def.stat === 'armor') b[def.stat] += val / 100;
-      else b[def.stat] += val / 100;
+      // Every card stat has the same shape: "+val%" (crit/armor are additive
+      // fractions, the rest add to a 1.0 multiplier).
+      b[def.stat] += (inst.level * def.perLevel) / 100;
     }
     return b;
   }
 
   window.EOD = {
-    W, H, SAVE_KEY, COLORS, ERAS, UNITS, UNIT_BY_ID, CARD_DEFS,
-    BASE_UPGRADES, POWERS, DAILY_DEFS, WHEEL_PRIZES,
+    W, H, SAVE_KEY, COLORS, ERAS, UNITS, UNIT_BY_ID, CARD_DEFS, CARD_BY_ID,
+    BASE_UPGRADES, POWERS, POWER_BY_ID, DAILY_DEFS, WHEEL_PRIZES,
     todayKey, defaultSave, load, save, fmt, baseCost, upgradeCost,
     eraForStage, difficultyMult, evolveCost, cardBonuses
   };

@@ -14,6 +14,8 @@ jobs:
         with:
           node-version: '20'
       - run: node tools/build.mjs
+      - name: Node smoke test (no browser needed)
+        run: npm run test
       - name: Install Chromium for smoke test
         run: sudo apt-get update && sudo apt-get install -y chromium-browser
       - run: node tools/verify.mjs
