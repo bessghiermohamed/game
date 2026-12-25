@@ -3,7 +3,8 @@ import { COLORS as C, LEFT_BASE_X, RIGHT_BASE_X } from '../core/data.js';
 import { lerp } from '../core/math.js';
 import { drawBattleBackground, drawGroundStrip } from '../render/background.js';
 import { drawStickman } from '../render/stickman.js';
-import { drawBase, drawHeader } from '../render/widgets.js';
+import { drawBase, drawHeader, drawBottomNav } from '../render/widgets.js';
+import { notifDots } from '../screens/common.js';
 import { ring, poly, seg, txt } from '../render/primitives.js';
 import { drawBattleTopChrome, drawBattleDock, drawSuperWheel, drawBattleBanner } from './hud.js';
 
@@ -212,12 +213,14 @@ export function renderBattle(ctx, ui, app, alpha) {
     const f = sim.floaters[i];
     ctx.save();
     ctx.globalAlpha = Math.min(1, f.life * 2.4);
-    ctx.font = '700 ' + Math.round(f.size) + 'px "Trebuchet MS", "Segoe UI", Arial, sans-serif';
+    ctx.font = '700 ' + Math.round(f.size) + 'px "Space Grotesk", "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = C.surface;
+    ctx.globalAlpha *= 0.9;
+    ctx.lineWidth = 3.2;
     ctx.strokeText(f.text, f.x, f.y);
+    ctx.globalAlpha = Math.min(1, f.life * 2.4);
     ctx.fillStyle = f.color;
     ctx.fillText(f.text, f.x, f.y);
     ctx.restore();
@@ -229,8 +232,9 @@ export function renderBattle(ctx, ui, app, alpha) {
   drawBattleBanner(ctx, sim);
   drawBattleTopChrome(ctx, ui, sim, save, camLeft);
 
-  // Battle header drawn in chrome layer (above banner, below dock/modals)
+  // Battle header + labeled bottom navigation (same chrome as every menu screen)
   drawHeader(ctx, ui, 'Battle', { back: true, gems: save.gems, coins: save.coins });
+  drawBottomNav(ctx, ui, 'battle', notifDots(save), layout.h);
 
   drawBattleDock(ctx, ui, sim, layout.dockY, layout.h, sim.time);
 

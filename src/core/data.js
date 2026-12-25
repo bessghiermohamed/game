@@ -1,10 +1,12 @@
+import { COLORS } from './theme.js';
 /* Balance tables, constants and lookup maps. All tables are deeply frozen.
    Pure data module — safe to import in Node or browser. */
 
 export const W = 360;
 export const MIN_H = 600;
 export const MAX_H = 820;
-export const HEADER_H = 44;
+export const HEADER_H = 56;
+export const NAV_H = 64;
 export const DOCK_H = 128;
 
 export const WORLD_W = 1280;
@@ -15,29 +17,7 @@ export const SAVE_KEY = 'evolve_or_die_save_v1';
 export const CARD_MAX = 20;
 export const STARTER_MOBS = Object.freeze(['janitor', 'scrapper', 'caveman']);
 
-export const COLORS = Object.freeze({
-  teal: '#0F7E80',
-  tealDark: '#0B6B6D',
-  tealDeep: '#095557',
-  tealLight: '#17999B',
-  blue: '#2E5BDF',
-  blueDark: '#1E45B8',
-  blueSoft: '#6F91F0',
-  purple: '#A83CE8',
-  purpleDark: '#7E25B8',
-  gold: '#F6BE2C',
-  goldDark: '#D99416',
-  red: '#E94532',
-  green: '#42B23B',
-  ink: '#26303D',
-  pencil: '#A8B8CC',
-  pencilDark: '#7E90AA',
-  paper: '#F7FAFD',
-  grid: '#E5ECF4',
-  panel: '#FFFFFF',
-  grey: '#9AA6B4',
-  equipBlue: '#4168E0'
-});
+export { COLORS };
 
 export const ERAS = [
   { id: 0, name: 'Stone age', fromStage: 1, bg: 'volcano', enemyColor: '#43B03C', title: 'Stone age' },

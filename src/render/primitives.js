@@ -1,9 +1,8 @@
-/* Hand-drawn sketch primitives. Stable integer hashes (no per-frame line boiling),
-   fast text rendering without save/restore churn, and cached color mixing. */
+/* Ink & Paper Zine primitives: hand-inked shapes, hard offset sticker shadows,
+   chamfered cuts, marker strokes, display/UI typography helpers and cached color mixing. */
 import { COLORS as C } from '../core/data.js';
+import { FONT_UI, FONT_DISPLAY, TYPE } from '../core/theme.js';
 import { clamp } from '../core/math.js';
-
-const FONT_STACK = '"Trebuchet MS", "Segoe UI", Arial, sans-serif';
 
 export function hash(n) {
   let x = Math.imul(Math.floor(n * 100) ^ 0x9E3779B9, 0x85EBCA6B);
@@ -49,7 +48,7 @@ export function seg(ctx, x1, y1, x2, y2) {
 export function poly(ctx, pts, color, width, seed, wobble, close) {
   if (!pts || pts.length < 2) return;
   const s = seed || 1, amp = wobble == null ? 0.7 : wobble;
-  ctx.strokeStyle = color || C.blue;
+  ctx.strokeStyle = color || C.brand;
   ctx.lineWidth = width || 2;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -82,9 +81,22 @@ export function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+/* Chamfered "ticket" cut: top-left and bottom-right corners sliced at 45deg. */
+export function chamferPath(ctx, x, y, w, h, c) {
+  const k = Math.max(0, Math.min(c == null ? 8 : c, w * 0.45, h * 0.45));
+  ctx.beginPath();
+  ctx.moveTo(x + k, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + h - k);
+  ctx.lineTo(x + w - k, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(x, y + k);
+  ctx.closePath();
+}
+
 export function sketchRoundRect(ctx, x, y, w, h, r, color, width, fill, seed, wobble) {
   const s = seed || Math.abs(Math.round(x * 7 + y * 13)) || 1;
-  const col = color || C.blue;
+  const col = color || C.brand;
   const lw = width || 2.2;
   if (fill) {
     ctx.fillStyle = fill;
@@ -114,10 +126,59 @@ export function sketchRoundRect(ctx, x, y, w, h, r, color, width, fill, seed, wo
   }
 }
 
+/* Hard offset "sticker" shadow (risograph misregistration — zero blur). */
+export function stickerShadow(ctx, x, y, w, h, r, dx, dy, color, shape) {
+  const offX = dx == null ? 3 : dx, offY = dy == null ? 3 : dy;
+  ctx.fillStyle = color || C.shadow;
+  if (shape === 'chamfer') chamferPath(ctx, x + offX, y + offY, w, h, r);
+  else roundRectPath(ctx, x + offX, y + offY, w, h, r);
+  ctx.fill();
+}
+
+/* Inked box with optional hard offset shadow and chamfered corners.
+   opts: { fill, border, lw, r, shadow:[dx,dy,color], shape:'round'|'chamfer', seed, wobble, dashed } */
+export function inkBox(ctx, x, y, w, h, opts = {}) {
+  const shape = opts.shape || 'round';
+  const r = opts.r == null ? 10 : opts.r;
+  const lw = opts.lw == null ? 2 : opts.lw;
+  const sh = opts.shadow;
+  if (sh) {
+    ctx.fillStyle = sh[2] || C.shadow;
+    if (shape === 'chamfer') chamferPath(ctx, x + sh[0], y + sh[1], w, h, r);
+    else roundRectPath(ctx, x + sh[0], y + sh[1], w, h, r);
+    ctx.fill();
+  }
+  if (opts.fill) {
+    ctx.fillStyle = opts.fill;
+    if (shape === 'chamfer') chamferPath(ctx, x, y, w, h, r);
+    else roundRectPath(ctx, x, y, w, h, r);
+    ctx.fill();
+  }
+  if (opts.border !== 'none') {
+    ctx.save();
+    ctx.strokeStyle = opts.border || C.border;
+    ctx.lineWidth = lw;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (opts.dashed) ctx.setLineDash(opts.dashed);
+    if (shape === 'chamfer') {
+      chamferPath(ctx, x, y, w, h, r);
+    } else if (opts.wobble) {
+      ctx.restore();
+      sketchRoundRect(ctx, x, y, w, h, r, opts.border || C.border, lw, null, opts.seed, opts.wobble);
+      return;
+    } else {
+      roundRectPath(ctx, x, y, w, h, r);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 export function brackets(ctx, x, y, w, h, color, alpha, thickness) {
   ctx.save();
   ctx.globalAlpha = alpha == null ? 1 : alpha;
-  const col = color || C.blue;
+  const col = color || C.brand;
   const L = Math.min(16, w * 0.22, h * 0.3);
   const sw = thickness || 2.4;
   line(ctx, x, y + L, x, y, col, sw, 1, 0.4);
@@ -167,12 +228,109 @@ export function ring(ctx, x, y, r, color, width, alpha) {
   ctx.restore();
 }
 
-export function txt(ctx, s, x, y, size, color, align, weight, font) {
-  ctx.font = (weight || '600') + ' ' + Math.round(size || 14) + 'px ' + (font || FONT_STACK);
+/* UI text (Space Grotesk). `spacing` optional letter-spacing in px (for tracked eyebrows). */
+export function txt(ctx, s, x, y, size, color, align, weight, font, spacing) {
+  ctx.font = (weight || '600') + ' ' + (Math.round((size || 14) * 10) / 10) + 'px ' + (font || FONT_UI);
   ctx.fillStyle = color || C.ink;
   ctx.textAlign = align || 'left';
   ctx.textBaseline = 'middle';
+  if (spacing) {
+    try { ctx.letterSpacing = spacing + 'px'; } catch (e) { /* older engines */ }
+  }
   ctx.fillText(String(s), x, y);
+  if (spacing) {
+    try { ctx.letterSpacing = '0px'; } catch (e) { /* noop */ }
+  }
+}
+
+/* Display text (Bangers). opts: { color, align, size, outline, outlineW, spacing, alpha, strokeOnly } */
+export function display(ctx, s, x, y, size, color, opts = {}) {
+  const px = Math.round((size || 26) * 10) / 10;
+  ctx.save();
+  if (opts.alpha != null) ctx.globalAlpha *= opts.alpha;
+  ctx.font = px + 'px ' + FONT_DISPLAY;
+  ctx.textAlign = opts.align || 'center';
+  ctx.textBaseline = 'middle';
+  try { ctx.letterSpacing = (opts.spacing == null ? 0.8 : opts.spacing) + 'px'; } catch (e) { /* noop */ }
+  if (opts.outline) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = opts.outlineW || 4;
+    ctx.strokeStyle = opts.outline;
+    ctx.strokeText(String(s), x, y);
+  }
+  if (!opts.strokeOnly) {
+    ctx.fillStyle = color || C.ink;
+    ctx.fillText(String(s), x, y);
+  }
+  ctx.restore();
+}
+
+/* Tracked uppercase section label: "── EYEBROW ─────────" */
+export function eyebrow(ctx, s, x, y, color, align, lineW) {
+  const col = color || C.inkMuted;
+  ctx.font = '700 ' + TYPE.eyebrow + 'px ' + FONT_UI;
+  ctx.fillStyle = col;
+  ctx.textAlign = align || 'left';
+  ctx.textBaseline = 'middle';
+  try { ctx.letterSpacing = '1.4px'; } catch (e) { /* noop */ }
+  ctx.fillText(String(s).toUpperCase(), x, y);
+  try { ctx.letterSpacing = '0px'; } catch (e) { /* noop */ }
+  if (lineW) {
+    const tw = ctx.measureText(String(s).toUpperCase()).width + 8;
+    const y2 = Math.round(y);
+    if ((align || 'left') === 'left') {
+      ctx.fillStyle = C.line;
+      ctx.fillRect(x + tw + 4, y2, Math.max(0, lineW - tw - 4), 1.5);
+    }
+  }
+}
+
+/* Marker highlighter stroke behind text (low-opacity color bar). */
+export function marker(ctx, x, y, w, h, color, alpha, seed) {
+  ctx.save();
+  ctx.globalAlpha *= alpha == null ? 0.9 : alpha;
+  ctx.fillStyle = color || C.gold;
+  const s = seed || 1;
+  ctx.beginPath();
+  ctx.moveTo(x + jit(s, 1, 1.5), y + h * 0.25);
+  ctx.lineTo(x + w + jit(s, 2, 1.5), y + jit(s, 3, 1.5));
+  ctx.lineTo(x + w - 2 + jit(s, 4, 1.5), y + h + jit(s, 5, 1.2));
+  ctx.lineTo(x + 2 + jit(s, 6, 1.5), y + h - 1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/* Rough hand-inked underline stroke. */
+export function underline(ctx, x1, x2, y, color, width, seed) {
+  line(ctx, x1, y, x2, y + 0.5, color || C.brand, width || 3, seed || 7, 1.4);
+}
+
+/* Small rotated sticker label ("NEW", "FREE", stage number). */
+export function sticker(ctx, s, cx, cy, opts = {}) {
+  const fs = opts.size || 9.5;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(opts.rot == null ? -0.08 : opts.rot);
+  ctx.font = '700 ' + fs + 'px ' + FONT_UI;
+  try { ctx.letterSpacing = '0.6px'; } catch (e) { /* noop */ }
+  const tw = ctx.measureText(String(s)).width;
+  const w = tw + (opts.padX == null ? 12 : opts.padX * 2);
+  const h = fs + (opts.padY == null ? 8 : opts.padY * 2);
+  ctx.fillStyle = opts.bg || C.vermilion;
+  roundRectPath(ctx, -w / 2, -h / 2, w, h, h / 2);
+  ctx.fill();
+  if (opts.border !== 'none') {
+    ctx.strokeStyle = opts.border || C.border;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+  ctx.fillStyle = opts.color || C.onVermilion;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(s), 0, 0.5);
+  ctx.restore();
+  return w;
 }
 
 /* Color helpers with caching (no repeated hex parsing in hot loops). */
@@ -197,4 +355,10 @@ export function mixColor(a, b, t) {
   const g = Math.round(ca[1] + (cb[1] - ca[1]) * (k / 20));
   const bl = Math.round(ca[2] + (cb[2] - ca[2]) * (k / 20));
   return 'rgb(' + r + ',' + g + ',' + bl + ')';
+}
+
+/* Perceived luminance (0..1) to choose ink vs paper text on arbitrary fills. */
+export function isLightColor(hex) {
+  const c = parseHex(hex);
+  return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 > 0.62;
 }

@@ -38,7 +38,7 @@ export function defaultSave() {
     wheelDay: '',
     dailyGiftDay: '',
     dailyGiftStreak: 0,
-    settings: { sfx: true, music: false, shake: true, tutorial: true, reducedMotion: false },
+    settings: { sfx: true, music: false, shake: true, tutorial: true, reducedMotion: false, theme: 'light' },
     lastTab: 'battle'
   };
 }
@@ -125,6 +125,7 @@ export function loadSave(storage = defaultStorage()) {
       for (const k of ['sfx', 'music', 'shake', 'tutorial', 'reducedMotion']) {
         if (typeof parsed.settings[k] === 'boolean') s.settings[k] = parsed.settings[k];
       }
+      if (parsed.settings.theme === 'dark' || parsed.settings.theme === 'light') s.settings.theme = parsed.settings.theme;
     }
 
     if (Array.isArray(parsed.mobs)) {

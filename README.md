@@ -8,9 +8,48 @@
 - **بناء APK:** من تبويب **Actions → Build Android APK → Run workflow**، أو بدفع وسم `v*` فيُنشأ Release مرفق بملفَي APK تلقائياً.
 - **الإصدارات (APK جاهز للتنزيل):** https://github.com/bessghiermohamed/game/releases
 
-## ما الجديد في v2.2.0 (إصلاح الواجهة والحركة وإعادة هيكلة الكود بالكامل)
+## ما الجديد في v2.3.0 (نظام تصميم «حبر وورق» — واجهة جديدة بالكامل)
 
-هذا الإصدار يعالج ثلاث مشكلات أساسية أُبلغ عنها: **بطاقات الاستدعاء تحجب ساحة المعركة**، **حركة الشخصيات غير سلسة ومرنة**، و**بنية كود متشابكة ومليئة بالعيوب**. تمت إعادة كتابة البنية بالكامل إلى **27 وحدة ES Module صغيرة ومتخصّصة** بلا أي متغيرات عامة مبعثرة (الواجهة الخارجية الوحيدة هي `window.EOD` للتشخيص والاختبارات).
+هذا الإصدار يعيد تصميم **كل** واجهة اللعبة من الصفر باستخدام نظام تصميم موثّق ومُختبَر، دون تغيير أي منطق اللعبة أو موازنتها.
+
+### نظام التصميم: «حبر وورق» (Ink & Paper Zine)
+
+اتجاه بصري مستوحى من دفتر doodles事項 الأصلي: ورق كريمي دافئ، خطوط حبر سوداء سميكة، ظلال الإزاحة الصلبة (sticker look)، وألوان risograph (كوبالت + قرمزي + أصفر قلم). الخطوط مضمّنة داخل الملف (base64) فتبقى **تعمل دون إنترنت** على `file://` وداخل APK.
+
+| | |
+|---|---|
+| **الخطوط** | `Bangers` للعناوين (عرض comic)، `Space Grotesk` للنصوص — كلاهما SIL OFL ومضمّن كـ data-URI |
+| **الألوان** | رموز دلالية في `src/core/theme.js` لكل من `Day Paper` (فاتح، افتراضي) و`Ink Night` (داكن) |
+| **التباين** | **كل** زوج رمز دلالي يحقق WCAG AA ‏(≥ 4.5:1) في الوضعين — يُفحص آلياً في `tools/verify.mjs` |
+| **التنقّل** | شريط سفلي من 5 علامات **بصيغ نصية** (Units · Cards · Battle · Evolve · Shop)، أهداف لمس ≥ 44px، شارات رقمية بدل النقاط المجهولة |
+| **الحركة** | أزرار بضغط حقيقي (تنزل 2px مع ظل صلب)، وانتقال سلس بين الشاشات |
+
+### ما تغيّر في الواجهة فعلياً
+
+| قبل (v2.2.0) | الآن (v2.3.0) |
+|---|---|
+| شريط تنقّل سفلي من 5 أيقونات **بلا نصوص** مع نقاط خضراء غامضة | شريط **64px** بنصوص واضحة تحت كل أيقونة، تبويب Battle دائري بارز، شارات رقمية (مثلاً «3») |
+| خط `Trebuchet MS` موحّد بأحجام 8–13px بلا تدرّج بصري | خطّان بوضعين: Bangers للعناوين (15–46px) + Space Grotesk للنصوص (9–13px) |
+| مظهر «قالب» عام: بطاقات بيضاء مستديرة وأزرار زرقاء/بنفسجية متشابهة | هوية بصرية واحدة: ورق كريمي، حبر أسود، بطاقات «بطاقات تجارة»، أزرار بألوان دلالية واضحة |
+| أزرار ونصوص متداخلة في شاشة التطور وShop | كل الأزرار ≥ 44px، وCAPTIONS لا تتقاطع مع الأزرار (يُفحص آلياً) |
+| زر الإعدادات عام لا يميّز بين المظهر والحركة | مبدّل **Day Paper / Ink Night** + مفاتيح تبديل حقيقية + إحصاءات وأدلة اللعب |
+
+### أخطاء حقيقية كشفتها اختبارات v2.3.0 وأُصلحت
+
+| الخطأ | الأثر | الإصلاح |
+|---|---|---|
+| **مناطق اللمس الدائرية تُسقَط عند وجود قصّ** | كان يتعذّر النقر على أي قطاع في عجلة القدرات الخارقة | `region()` صار يفحص مركز الدائرة بدل مستطيل فارغ، مع تحقق زاوية القطاع عند النقر |
+| **شريط التنقّل يغطّي المحتوى** | زر Battle البارز كان يغطي بطاقات باللوحات وصفوف الإعدادات | نُقل القرص **داخل** الشريط (64px) فلا يخرج أبداً فوق المحتوى |
+| **`vermilionSoft` لا يحقق AA** | نسبة تباين 4.07:1 على ورق فاتح | darkened إلى `#BE3526` → **4.91:1** |
+| **مناطق تتجاوز حدود القصّ** | بطاقات الوحدات في القوائم كانت قابلة للنقر تحت شريط التنقّل | `region()` ترفض أي منطقة تعبر حدّ القصّ |
+
+---
+
+## سجل الإصدارات
+
+### v2.2.0 (إصلاح الواجهة والحركة وإعادة هيكلة الكود بالكامل)
+
+هذا الإصدار يعالج ثلاث مشكلات أساسية أُبلغ عنها: **بطاقات الاستدعاء تحجب ساحة المعركة**، **حركة الشخصيات غير سلسة ومرنة**، و**بنية كود متشابكة ومليئة بالعيوب**. تمت إعادة كتابة البنية بالكامل إلى **28 وحدة ES Module صغيرة ومتخصّصة** بلا أي متغيرات عامة مبعثرة (الواجهة الخارجية الوحيدة هي `window.EOD` للتشخيص والاختبارات).
 
 ### 1. البطاقات لم تعد تحجب المعركة إطلاقاً
 
@@ -50,13 +89,14 @@
 | المسار | المسؤولية |
 |---|---|
 | `index.html` | نقطة دخول الويب وGitHub Pages — تحمّل `src/main.js` كـ ES Module أصلي عبر HTTPS |
-| `src/core/` | `data.js` (جداول موازنة مجمّدة وخرائط O(1))، `math.js` (رياضيات وIK)، `save.js` (تحميل آمن بقائمة بيضاء واقتصاد) |
+| `src/core/` | `data.js` (جداول موازنة مجمّدة وخرائط O(1))، `math.js` (رياضيات وIK)، `save.js` (تحميل آمن بقائمة بيضاء واقتصاد)، **`theme.js` (نظام الثيمين: رموز دلالية + تحقّق تباين WCAG + تبديل نقي)** |
 | `src/battle/` | `sim.js` (حلقة المحاكاة النقية الحتمية بـ PRNG قابل للبذر)، `ai.js` (حركة وذكاء وتفرّق)، `combat.js` (ضرر ودرع وشحن)، `powers.js` (جدول معالجات 8 قدرات)، `hud.js` (الرصيف والبطاقات والعجلة)، `render.js` (رسم المعركة مع استيفاء الإطارات) |
-| `src/render/` | `primitives.js`، `icons.js`، `background.js` (مناظر parallax وورق مربعات مخزّن)، `stickman.js` (الهيكل العظمي IK وحركة الأسلحة والملابس)، `widgets.js` |
+| `src/render/` | `primitives.js` (أشكال حبر، خط Bangers، تسميات ملصقة)، `icons.js`، `background.js` (مناظر parallax وورق مربعات مخزّن)، `stickman.js` (الهيكل العظمي IK وحركة الأسلحة والملابس)، `widgets.js` (مكتبة المكوّنات: أزرار، شرائح، مفاتيح تبديل، شارات، شريط تنقّل موسوم) |
 | `src/engine/` | `ui.js` (مناطق لمس مسماة ومجمّعة بلا allocations لكل إطار، قصّ وعزل مستويات)، `viewport.js` (DPR وتحجيم متكيف)، `audio.js` (WebAudio إجرائي مع محدد صوت) |
 | `src/screens/` | شاشات `shop` و`mobs` و`cards` و`levels` و`settings` و`overlays` وجدول الأفعال المركزي `actions.js` (يربط كل معرّف منطقة لمس بعملية واحدة واضحة) |
 | `src/app.js` و`src/main.js` | منسّق التطبيق (تنقّل، إدخال، دورة حياة، حفظ دوري) ونقطة الإقلاع الوحيدة التي تُعرّف `window.EOD` |
-| `tools/build.mjs` | مجمّع ESM خاص بلا تبعيات: يحوّل الـ 27 وحدة إلى IIFE واحد للعمل المستقل (`file://`) ولـ Capacitor APK، مع فحص تطابق كل الاستيرادات مع الصادرات وقت البناء، وينظّف `dist/web` من أي ملفات قديمة |
+| `src/fonts/` | رخص SIL OFL للخطوط المضمّنة (Bangers وSpace Grotesk) |
+| `tools/build.mjs` | مجمّع ESM خاص بلا تبعيات: يحوّل الـ 28 وحدة إلى IIFE واحد للعمل المستقل (`file://`) ولـ Capacitor APK، مع فحص تطابق كل الاستيرادات مع الصادرات وقت البناء، وينظّف `dist/web` من أي ملفات قديمة |
 
 ## التشغيل والبناء والاختبارات
 
@@ -64,7 +104,7 @@
 npm run serve     # يفتح index.html (ES Modules أصلية) على http://localhost:8080
 npm run build     # يبني dist/evolve-or-die.html و dist/web/{index.html,game.js,style.css}
 npm test          # 18 اختبار وحدة ومحاكاة حقيقية في Node (بلا متصفح) عبر node:assert
-npm run verify    # 22 اختباراً في Chromium بأحداث لمس/فأرة حقيقية على معرّفات العناصر
+npm run verify    # 27 اختباراً في Chromium بأحداث لمس/فأرة حقيقية على معرّفات العناصر
 
 # اختبار البنى الثلاث يدوياً (كما يفعل CI):
 node tools/verify.mjs
@@ -75,7 +115,7 @@ node tools/verify.mjs http://127.0.0.1:8471/index.html
 
 ### تفاصيل الاختبارات الآلية
 - **`tools/smoke.mjs` (18 مجموعة اختبار في Node):** يستورد `src/` مباشرة كـ ES Modules ويفحص جداول الموازنة، IK، أمان الحفظ ومنع `__proto__`، قفل فتحات البطاقات، الدرع، انتهاء عمر المقذوفات، عدم شحن القدرات الخارقة لنفسها، فصل الحشود ومنع الانهيار عند الجدران، الفوز بالمرحلة 1 في ≥18 من 20 محاكاة، وتأثيرات القدرات الثماني كلّها.
-- **`tools/verify.mjs` (22 اختباراً في Chromium):** يرسل أحداث `Input.dispatchMouseEvent` حقيقية إلى إحداثيات العناصر التي يُرجعها `app.ui.find(id)` (بلا أرقام بكسل مخمّنة)، ويختبر: عدم حجب البطاقات للساحة على 3 نسب شاشة، اللمس الفعلي للبطاقات والفتحات والأزرار، سحب الكاميرا باللمس والخريطة المصغّرة، فتح التطور عبر النوافذ ومنع مرور النقرات، عجلة الحظ ذرّياً، الفوز ومضاعفة المكافأة، الحفظ بعد إعادة تحميل الصفحة، سرعة الإطارات (~60 FPS) وصفر أخطاء JS، **وتطابق نتائج المحاكاة بين المتصفح وNode حرفياً (Bundler parity)**.
+- **`tools/verify.mjs` (27 اختباراً في Chromium):** يرسل أحداث `Input.dispatchMouseEvent` حقيقية إلى إحداثيات العناصر التي يُرجعها `app.ui.find(id)` (بلا أرقام بكسل مخمّنة)، ويختبر: عدم حجب البطاقات للساحة على 3 نسب شاشة، اللمس الفعلي للبطاقات والفتحات والأزرار، سحب الكاميرا باللمس والخريطة المصغّرة، فتح التطور عبر النوافذ ومنع مرور النقرات، عجلة الحظ ذرّياً، الفوز ومضاعفة المكافأة، الحفظ بعد إعادة تحميل الصفحة، سرعة الإطارات (~60 FPS) وصفر أخطاء JS، **وتطابق نتائج المحاكاة بين المتصفح وNode حرفياً (Bundler parity)، ونظام الثيمين (تباين WCAG AA لكل زوج رمز + نقلة نقية + حفظ)، وشريط التنقّل الموسوم (5 علامات، أهداف ≥ 44px، داخل الشريط دائماً)، وصفر تجاوز في أي شاشة على أصغر هاتف (360×600)، وتحميل الخطوط المضمّنة دون إنترنت.**.
 
 ### بناء APK للتوقيع والتثبيت
 يعمل workflow `.github/workflows/apk.yml` عبر **Capacitor 8** (Node 22 + JDK 21 + Android SDK 36) بعد اجتياز `npm test` وثلاثة مسارات تحقق المتصفح، ويُنتج:
@@ -95,11 +135,12 @@ node tools/verify.mjs http://127.0.0.1:8471/index.html
 
 ## English summary
 
-A complete, playable, dependency-free HTML5 Canvas recreation of **Evolve or Die: Warrior Battle** (`v2.2.0`), built as 27 clean ES modules with no global variable soup and no proprietary assets.
+A complete, playable, dependency-free HTML5 Canvas recreation of **Evolve or Die: Warrior Battle** (`v2.3.0`), built as 28 clean ES modules with no global variable soup and no proprietary assets.
 
 - **Cards never obstruct the battlefield:** summon cards live in an opaque bottom dock entirely below the ground line (`cardY >= groundY + 64`), verified on compact, 19.5:9 and 20:9 viewports. Tall phones fill the full screen with no letterbox bars.
 - **Smooth, flexible movement:** 2-bone IK legs with foot-locked stride derived from real displacement, exponential velocity damping, crowd separation with boundary-aware projection, timed windup strikes, and 60Hz fixed-step simulation with render interpolation.
 - **Clean architecture:** pure deterministic `BattleSim` (seeded PRNG, injected hooks, zero DOM access) separate from rendering and screens; named hit-region UI with explicit input isolation planes; single `window.EOD` debug/test namespace.
-- **Verified with real tests:** 18 Node unit/simulation suites (`npm test`) and 22 real-input Chromium tests (`npm run verify`) across all three builds (offline single-file HTML, Capacitor `dist/web`, and native ES modules over HTTP on GitHub Pages).
+- **New "Ink & Paper Zine" design system (v2.3.0):** every screen redesigned on semantic tokens with two themes — `Day Paper` (light, default) and `Ink Night` (dark) — where **every** foreground/background token pair is verified at **WCAG AA ≥ 4.5:1** in both themes. Embedded SIL-OFL fonts (`Bangers` display + `Space Grotesk` UI) are inlined as base64 data-URIs, so the new type system works fully offline on `file://`, in the APK, and on Pages. The bottom bar now carries **text labels under every icon** with ≥ 44px targets and numeric claim badges instead of mystery dots.
+- **Verified with real tests:** 18 Node unit/simulation suites (`npm test`) and 27 real-input Chromium tests (`npm run verify`) across all three builds (offline single-file HTML, Capacitor `dist/web`, and native ES modules over HTTP on GitHub Pages).
 
 > Visuals and audio are original code-drawn and procedurally synthesized, inspired by public Google Play screenshots and the game description. No proprietary assets were extracted or redistributed.

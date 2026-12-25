@@ -1,5 +1,6 @@
 /* Notebook paper + seamless parallax pencil scenery per era + world-locked ground details. */
 import { COLORS as C, W } from '../core/data.js';
+import { getThemeMode } from '../core/theme.js';
 import { line, poly, circle, roundRectPath } from './primitives.js';
 import { hash } from './primitives.js';
 
@@ -26,7 +27,7 @@ function makeSurface(w, h) {
 }
 
 export function getPaper(w, h) {
-  const key = 'paper:' + w + 'x' + h + ':' + currentScale;
+  const key = 'paper:' + getThemeMode() + ':' + w + 'x' + h + ':' + currentScale;
   let cv = cache.get(key);
   if (cv) return cv;
   const s = makeSurface(w, h);
@@ -40,7 +41,7 @@ export function getPaper(w, h) {
   s.c.fillStyle = C.grid;
   for (let x = 0; x < cw; x += minor) s.c.fillRect(x, 0, 1, ch);
   for (let y = 0; y < ch; y += minor) s.c.fillRect(0, y, cw, 1);
-  s.c.fillStyle = '#D6E2F0';
+  s.c.fillStyle = C.gridMajor || '#D9CEB8';
   for (let x = 0; x < cw; x += major) s.c.fillRect(x, 0, 2, ch);
   for (let y = 0; y < ch; y += major) s.c.fillRect(0, y, cw, 2);
   cv = s.cv;
@@ -56,12 +57,12 @@ function wrapped(ctx, x, fn) {
 }
 
 function drawFarTile(ctx, era) {
-  const p = '#C6D3E4', p2 = '#B0C0D5', p3 = '#D5E0EE';
+  const p = C.sceneryLight || '#CBD2DD', p2 = C.sceneryFar || '#B4BCC9', p3 = C.sceneryMid || '#9FA9B8';
   const base = TILE_H - 12;
 
   if (era === 0) {
     // Rolling volcanic mountain ridge (seamless periodic silhouette)
-    ctx.strokeStyle = p; ctx.fillStyle = 'rgba(196,210,227,0.28)'; ctx.lineWidth = 1.6;
+    ctx.strokeStyle = p; ctx.fillStyle = p; ctx.globalAlpha = 0.32; ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(0, TILE_H);
     for (let x = 0; x <= TILE_W; x += 10) {
@@ -72,6 +73,7 @@ function drawFarTile(ctx, era) {
     ctx.lineTo(TILE_W, TILE_H);
     ctx.closePath();
     ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = 1;
 
     // Two volcanoes with smoke puffs
     for (const vx of [150, 520]) {
@@ -117,7 +119,7 @@ function drawFarTile(ctx, era) {
 
     for (const tx of [80, 260, 470, 650]) {
       wrapped(ctx, tx, x => {
-        ctx.fillStyle = '#F7FAFD'; ctx.strokeStyle = p2; ctx.lineWidth = 1.6;
+        ctx.fillStyle = C.paper; ctx.strokeStyle = p2; ctx.lineWidth = 1.6;
         ctx.fillRect(x - 22, base - 135, 44, 135);
         ctx.strokeRect(x - 22, base - 135, 44, 135);
         poly(ctx, [[x - 27, base - 135], [x, base - 172], [x + 27, base - 135]], p2, 1.6, 70 + x, 0.6, true);
@@ -132,9 +134,10 @@ function drawFarTile(ctx, era) {
     heights.forEach((bh, i) => {
       const bx = 8 + i * 80;
       wrapped(ctx, bx, x => {
-        ctx.fillStyle = 'rgba(196,210,227,0.16)';
+        ctx.fillStyle = p; ctx.globalAlpha = 0.22;
         ctx.strokeStyle = p; ctx.lineWidth = 1.5;
         ctx.fillRect(x, base - bh, 52, bh);
+        ctx.globalAlpha = 1;
         ctx.strokeRect(x, base - bh, 52, bh);
         ctx.strokeStyle = p3; ctx.lineWidth = 1.1;
         for (let r = 0; r < Math.floor(bh / 22) - 1; r++) {
@@ -170,7 +173,7 @@ function drawFarTile(ctx, era) {
 }
 
 function getFarLayer(era) {
-  const key = 'far:' + era + ':' + currentScale;
+  const key = 'far:' + getThemeMode() + ':' + era + ':' + currentScale;
   let cv = cache.get(key);
   if (cv) return cv;
   const s = makeSurface(TILE_W, TILE_H);
@@ -186,7 +189,7 @@ export function drawBattleBackground(ctx, era, groundY, H, camLeft, time) {
 
   // Faint drifting pencil clouds (very slow parallax)
   ctx.save();
-  ctx.strokeStyle = '#DCE6F3';
+  ctx.strokeStyle = C.cloud || '#C4CCD8';
   ctx.lineWidth = 1.4;
   for (let i = 0; i < 4; i++) {
     const span = W + 140;
@@ -211,10 +214,10 @@ export function drawBattleBackground(ctx, era, groundY, H, camLeft, time) {
 
 /* World-space ground line & pebbles — drawn inside camera transform so motion reads clearly. */
 export function drawGroundStrip(ctx, camLeft, viewW, groundY) {
-  ctx.fillStyle = 'rgba(111,145,240,0.05)';
+  ctx.fillStyle = getThemeMode() === 'dark' ? 'rgba(123,162,255,0.08)' : 'rgba(29,72,201,0.06)';
   ctx.fillRect(camLeft - 20, groundY, viewW + 40, 30);
   ctx.fillStyle = C.ink;
-  ctx.fillRect(camLeft - 20, groundY - 1, viewW + 40, 2.2);
+  ctx.fillRect(camLeft - 20, groundY - 1, viewW + 40, 2.4);
 
   const startCell = Math.floor((camLeft - 32) / 32);
   const endCell = Math.ceil((camLeft + viewW + 32) / 32);

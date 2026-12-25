@@ -1,5 +1,6 @@
 /* Low-level combat primitives: unit construction, damage, healing and transient FX buffers.
    Operates only on the passed BattleSim instance — no global state, no DOM. */
+import { surfaceColor } from '../core/theme.js';
 import { COLORS as C, ERAS, LEFT_BASE_X, RIGHT_BASE_X } from '../core/data.js';
 import { clamp } from '../core/math.js';
 
@@ -108,7 +109,7 @@ export function makeUnit(sim, def, side, x, lane, extra) {
     accentTail: !!def.accentTail,
     hurt: 0, flash: 0, freeze: 0, rage: 0, recoil: 0, healAnim: 0,
     dead: false, deadT: 0, spawnT: 0,
-    color: isAlly ? C.blue : ERAS[sim.era].enemyColor,
+    color: isAlly ? C.blue : surfaceColor(ERAS[sim.era].enemyColor),
     reward: def.reward || Math.round(6 + sim.stage * 1.5),
     boss: !!def.boss
   }, extra || {});

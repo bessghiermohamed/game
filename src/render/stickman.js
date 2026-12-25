@@ -289,9 +289,9 @@ export function drawStickman(ctx, x, y, o) {
     const bw = Math.min(40, 24 * s), bh = 3.5;
     const bx = x - bw / 2;
     const by = y - (flying ? 104 : 56) * s - ((o.boss || o.big) ? 14 : 0);
-    ctx.fillStyle = '#E4EBF4';
+    ctx.fillStyle = C.hpTrack || '#E3DAC8';
     ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
-    ctx.fillStyle = o.enemy ? C.red : C.green;
+    ctx.fillStyle = o.enemy ? C.red : C.blue;
     ctx.fillRect(bx, by, bw * clamp(hp, 0, 1), bh);
   }
 }

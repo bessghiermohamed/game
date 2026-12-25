@@ -56,7 +56,18 @@ export class UIContext {
 
   region(id, x, y, w, h, data, circle) {
     const top = this.clipStack[this.clipStack.length - 1];
-    if (top && (x + w <= top.x0 || x >= top.x1 || y + h <= top.y0 || y >= top.y1)) return null;
+    // Circular regions carry no rectangle (w=h=0), so they are only rejected by
+    // the clip when their own centre lies outside the clipped band.
+    if (circle) {
+      const c = circle;
+      if (top && (c.cx < top.x0 || c.cx > top.x1 || c.cy < top.y0 || c.cy > top.y1)) return null;
+    } else if (top && (x + w <= top.x0 || x >= top.x1 || y + h <= top.y0 || y >= top.y1)) {
+      return null;
+    } else if (top && (x < top.x0 || x + w > top.x1 || y < top.y0 || y + h > top.y1)) {
+      // Region straddles the clip boundary: it would be drawn partially under a
+      // chrome bar (nav / header) where a real tap must not reach it.
+      return null;
+    }
 
     const r = this.pool[this.cursor] || (this.pool[this.cursor] = {});
     this.cursor++;
@@ -135,11 +146,12 @@ export class UIContext {
       if (isFn ? !idOrPredicate(r) : r.id !== idOrPredicate) continue;
       if (r.circle) {
         const c = r.circle;
-        if (c.full) return { id: r.id, x: c.cx, y: c.cy - c.r * 0.5, region: r };
         const tau = Math.PI * 2;
         const span = (((c.a1 - c.a0) % tau) + tau) % tau;
         const am = c.a0 + span * 0.5;
-        const rr = (c.r0 + c.r) * 0.5;
+        // Aim at the middle of the annulus (between the inner hub and the rim)
+        // so the returned point is unmistakably inside the sector wedge.
+        const rr = c.r0 ? (c.r0 + c.r) * 0.5 : c.r * 0.6;
         return { id: r.id, x: c.cx + Math.cos(am) * rr, y: c.cy + Math.sin(am) * rr, region: r };
       }
       const x0 = Math.max(r.x, r.cx0), x1 = Math.min(r.x + r.w, r.cx1);

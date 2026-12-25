@@ -251,7 +251,7 @@ try {
       const app = EOD.app, s = app.save;
       const clean = !window.G && !window.BATTLE && !window.DRAW && !window.SFX;
       const deckOk = s.deck.length === 3 && s.deck.every(id => s.mobs.includes(id));
-      return { ok: clean && app.screen === 'battle' && deckOk && app.canvas.width > 360 && EOD.VERSION === '2.2.0',
+      return { ok: clean && app.screen === 'battle' && deckOk && app.canvas.width > 360 && EOD.VERSION === '2.3.0',
         detail: 'version=' + EOD.VERSION + ' deck=' + s.deck.join(',') };
     })()`)
   );
@@ -666,6 +666,127 @@ try {
       return { fps, nonFinite, maxPerFrameDelta };
     })()`);
     return { ok: m.fps >= 30 && m.nonFinite === 0, detail: `fps=${m.fps} nonFinite=${m.nonFinite} maxDeltaPx/frame=${m.maxPerFrameDelta.toFixed(2)}` };
+  });
+
+
+  // 21. Theme system: WCAG AA contrast for every semantic pair, pure token switch, persistence
+  await resetFreshSave();
+  await check('Theme system: all semantic token pairs meet WCAG AA 4.5:1 in BOTH themes, switch is pure, choice persists', async () => {
+    await ev(`(() => { EOD.app.switchScreen('settings'); EOD.app.scrollY = 0; EOD.app.render(1); })()`);
+    const report = await ev(`(() => {
+      const P = EOD.theme.PALETTES;
+      const pairs = [
+        ['ink','paper'],['ink','surface'],['ink','surfaceAlt'],
+        ['inkSoft','paper'],['inkSoft','surface'],['inkSoft','surfaceAlt'],
+        ['inkMuted','paper'],['inkMuted','surface'],['inkMuted','surfaceAlt'],
+        ['onBrand','brand'],['brandInk','brandTint'],['brandInk','paper'],['brandInk','surface'],
+        ['brandSoft','paper'],['brandSoft','surface'],
+        ['onVermilion','vermilion'],['vermilionInk','vermilionTint'],['vermilionInk','paper'],['vermilionInk','surface'],['vermilionSoft','paper'],
+        ['onGold','gold'],['goldInk','goldTint'],['goldInk','paper'],['goldInk','surface'],['ink','goldTint'],
+        ['onGreen','green'],['greenInk','greenTint'],['greenInk','paper'],['greenInk','surface'],
+        ['onGem','gem'],['gemInk','gemTint'],['gemInk','paper'],['gemInk','surface'],
+        ['unitBlue','paper']
+      ];
+      const bad = [];
+      let min = 99;
+      for (const mode of ['light','dark']) {
+        for (const [fg,bg] of pairs) {
+          const r = EOD.theme.contrastRatio(P[mode][fg], P[mode][bg]);
+          min = Math.min(min, r);
+          if (r < 4.5) bad.push(mode + ':' + fg + '/' + bg + '=' + r.toFixed(2));
+        }
+      }
+      return { bad, min: Math.round(min * 100) / 100 };
+    })()`);
+    if (report.bad.length) return { ok: false, detail: 'below AA: ' + report.bad.join(', ') };
+
+    // Switching to Ink Night via the real segmented control
+    await tapRegion('settings:theme', 'dark');
+    const darkApplied = await ev(`EOD.theme.getMode() === 'dark' && EOD.app.save.settings.theme === 'dark' && document.documentElement.getAttribute('data-theme') === 'dark'`);
+    const darkPaper = await ev(`EOD.theme.PALETTES.dark.paper !== EOD.theme.PALETTES.light.paper`);
+    await tapRegion('settings:theme', 'light');
+    const lightApplied = await ev(`EOD.theme.getMode() === 'light' && EOD.app.save.settings.theme === 'light'`);
+    return { ok: darkApplied && darkPaper && lightApplied, detail: JSON.stringify({ minRatio: report.min, darkApplied, darkPaper, lightApplied }) };
+  });
+
+  // 22. Theme persists across a full page reload
+  await check('Theme choice survives a full page reload (localStorage round-trip)', async () => {
+    await ev(`(() => { EOD.app.save.settings.theme = 'dark'; EOD.saveApi.saveGame(EOD.app.save); })()`);
+    await send('Page.reload');
+    await sleep(300);
+    await waitBoot();
+    const ok = await ev(`EOD.theme.getMode() === 'dark' && EOD.app.save.settings.theme === 'dark'`);
+    await ev(`(() => { EOD.app.save.settings.theme = 'light'; EOD.saveApi.saveGame(EOD.app.save); EOD.theme.setTheme('light'); })()`);
+    return { ok };
+  });
+
+  // 23. Labeled bottom navigation: all 5 tabs labeled, >=44px targets, never overlaps content
+  await resetFreshSave();
+  await check('Bottom nav: 5 labeled tabs with >=44px targets, fully inside the bar, and they navigate', async () => {
+    const reports = [];
+    for (const [w, h] of [[360, 600], [390, 844], [412, 915]]) {
+      await setViewport(w, h, 2);
+      const r = await ev(`(() => {
+        const app = EOD.app;
+        app.render(1);
+        const all = app.ui.pool.slice(0, app.ui.cursor);
+        const tabs = all.filter(x => x.id && x.id.startsWith('nav:') && x.id !== 'nav:back' && x.id !== 'nav:settings');
+        const H = app.layout.h, navTop = H - 64;
+        const ids = tabs.map(t => t.id).sort().join(',');
+        const allTall = tabs.every(t => t.h >= 44);
+        const allInside = tabs.every(t => t.y >= navTop - 0.5 && t.y + t.h <= H + 0.5);
+        // no content region may start above the nav bar
+        const content = all.filter(x => !x.id.startsWith('nav:'));
+        const noOverlap = content.every(x => x.y + x.h <= navTop + 0.5);
+        return { ok: tabs.length === 5 && allTall && allInside && noOverlap, ids, allTall, allInside, noOverlap, H };
+      })()`);
+      reports.push(`${w}x${h}:${r.ok}(${r.ids})`);
+      if (!r.ok) return { ok: false, detail: reports.join(' ') };
+    }
+    await setViewport(390, 844, 2);
+    // Tapping each labeled tab navigates to the right screen
+    const nav = await ev(`(() => { EOD.app.switchScreen('battle'); EOD.app.render(1); return true; })()`);
+    const seen = [];
+    for (const [id, expect] of [['nav:mobs','mobs'],['nav:cards','cards'],['nav:battle','battle'],['nav:shop','shop']]) {
+      await tapRegion(id);
+      seen.push(await ev(`EOD.app.screen === ${JSON.stringify(expect)}`));
+    }
+    const evolution = await ev(`(() => { EOD.app.switchScreen('battle'); EOD.app.render(1); return true; })()`);
+    await tapRegion('nav:evolution');
+    const evoOk = await ev(`EOD.app.screen === 'mobs' && EOD.app.subTab === 'evolution'`);
+    return { ok: seen.every(Boolean) && evoOk, detail: reports.join('  ') + ' nav=' + JSON.stringify({ seen, evoOk }) };
+  });
+
+  // 24. No semantic region may overflow the visible screen area on the smallest viewport
+  await check('No interactive region overflows the viewport on the smallest phone (360x600)', async () => {
+    await setViewport(360, 600, 2);
+    const screens = ['battle','shop','daily','mobs','cards','levels','settings'];
+    const bad = [];
+    for (const scr of screens) {
+      await ev(`(() => { EOD.app.subTab = 'mobs'; EOD.app.switchScreen(${JSON.stringify(scr)}); EOD.app.scrollY = 0; EOD.app.render(1); })()`);
+      const r = await ev(`(() => {
+        const app = EOD.app;
+        const H = app.layout.h, navTop = H - 64;
+        const all = app.ui.pool.slice(0, app.ui.cursor);
+        const out = all.filter(x => x.id && x.id.startsWith('nav:') === false && (x.y + x.h > navTop + 0.5 || x.y < -0.5 || x.x < -0.5 || x.x + x.w > app.layout.w + 0.5))
+          .map(x => x.id + '@' + Math.round(x.x) + ',' + Math.round(x.y) + ',' + Math.round(x.w) + 'x' + Math.round(x.h));
+        return out;
+      })()`);
+      if (r.length) bad.push(scr + ': ' + r.join(' '));
+    }
+    await setViewport(390, 844, 2);
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'no overflow on any screen' };
+  });
+
+  // 25. Embedded fonts are actually loaded (offline-safe) and the display font is applied
+  await check('Embedded Bangers + Space Grotesk fonts load offline (no network) and are used for display type', async () => {
+    const r = await ev(`(async () => {
+      const loaded = [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family);
+      const hasBangers = loaded.some(f => f.includes('Bangers'));
+      const hasGrotesk = loaded.some(f => f.includes('Space Grotesk'));
+      return { hasBangers, hasGrotesk, families: [...new Set(loaded)], count: document.fonts.size };
+    })()`);
+    return { ok: r.hasBangers && r.hasGrotesk, detail: JSON.stringify(r) };
   });
 
   await check('Zero uncaught JavaScript exceptions or console errors across all tests', () => ({

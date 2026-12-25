@@ -1,8 +1,255 @@
 (function() {
 'use strict';
 var __modules = {
+"src/core/theme.js": function(__exports, __require) {
+  'use strict';
+
+/* Ink & Paper Zine — semantic design tokens, Light ("Day Paper") and Dark ("Ink Night") themes,
+   type scale, spacing scale and WCAG contrast utilities.
+   Pure module (zero DOM requirement in Node): setTheme() only touches document when available. */
+
+const FONT_UI = '"Space Grotesk", "Segoe UI", sans-serif';
+const FONT_DISPLAY = '"Bangers", "Arial Black", Impact, sans-serif';
+
+/* Fixed logical type scale on 360px logical canvas (~1.083x CSS px on a 390px phone).
+   5-size discipline with clear jumps, plus Bangers display steps. */
+const TYPE = Object.freeze({
+  eyebrow: 10,     // uppercase tracked section labels
+  label: 11,       // tab labels, badges, compact metadata
+  body: 12.5,      // list descriptions, secondary copy
+  button: 13,      // compact button text (Space Grotesk 700)
+  title: 15,       // card/item titles (Space Grotesk 700)
+  heading: 26,     // screen title (Bangers)
+  hero: 40         // victory / evolution display (Bangers)
+});
+
+const SPACE = Object.freeze({
+  xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32
+});
+
+const MOTION = Object.freeze({
+  pressMs: 110,    // instant tactile feedback (<80ms perceptual threshold after frame)
+  stateMs: 240,    // state changes (ease-out quart)
+  modalMs: 320     // modal entrances (ease-out quart)
+});
+
+/* Two-layer color architecture:
+   - Semantic pairs follow an explicit on-color contract:
+     onBrand->brand, onVermilion->vermilion, onGold->gold, onGreen->green, onGem->gem (always >= 4.5:1).
+     *Ink text colors go on paper/surface/surfaceAlt or matching *Tint surfaces (always >= 4.5:1).
+     *Soft colors are for non-text icons/large accents (>= 3:1 on paper & surface). */
+const PALETTES = Object.freeze({
+  light: Object.freeze({
+    name: 'light',
+    label: 'Day Paper',
+    paper: '#F4EFE4',
+    surface: '#FCFAF4',
+    surfaceAlt: '#ECE5D6',
+    surfaceRaised: '#FCFAF4',
+    ink: '#20242B',
+    inkSoft: '#464B54',
+    inkMuted: '#5B574E',
+    border: '#20242B',
+    line: '#CFC5B0',
+    lineStrong: '#20242B',
+    grid: '#E7DFCF',
+    gridMajor: '#D9CEB8',
+    shadow: '#20242B',
+    scrim: 'rgba(24, 22, 18, 0.52)',
+
+    brand: '#1D48C9',
+    brandDark: '#15379E',
+    onBrand: '#FCFAF4',
+    brandInk: '#1B43B8',
+    brandTint: '#E3EAFC',
+    brandSoft: '#1D48C9',
+
+    vermilion: '#C53322',
+    vermilionDark: '#9C2518',
+    onVermilion: '#FCFAF4',
+    vermilionInk: '#A92215',
+    vermilionTint: '#FBE7E1',
+    vermilionSoft: '#BE3526',
+
+    gold: '#F5C42B',
+    goldDark: '#D4A21B',
+    onGold: '#20242B',
+    goldTint: '#FBF0CC',
+    goldInk: '#7A5000',
+
+    green: '#1E7340',
+    onGreen: '#FCFAF4',
+    greenInk: '#186333',
+    greenTint: '#E1F2E4',
+
+    gem: '#6C2BC9',
+    onGem: '#FCFAF4',
+    gemInk: '#5B21B6',
+    gemTint: '#F1E7FC',
+
+    unitBlue: '#1D48C9',
+    hpTrack: '#E3DAC8',
+    sceneryFar: '#B4BCC9',
+    sceneryMid: '#9FA9B8',
+    sceneryLight: '#CBD2DD',
+    cloud: '#C4CCD8'
+  }),
+
+  dark: Object.freeze({
+    name: 'dark',
+    label: 'Ink Night',
+    paper: '#1B1E24',
+    surface: '#262A33',
+    surfaceAlt: '#14161B',
+    surfaceRaised: '#2D323D',
+    ink: '#F2EFE6',
+    inkSoft: '#C8C4B9',
+    inkMuted: '#A6A195',
+    border: '#0E1014',
+    line: '#3B414D',
+    lineStrong: '#555D6B',
+    grid: '#232730',
+    gridMajor: '#2C323D',
+    shadow: '#0E1014',
+    scrim: 'rgba(8, 9, 12, 0.62)',
+
+    brand: '#2B59D9',
+    brandDark: '#1E43AD',
+    onBrand: '#FCFAF4',
+    brandInk: '#C2D2FF',
+    brandTint: '#233154',
+    brandSoft: '#7BA2FF',
+
+    vermilion: '#C53322',
+    vermilionDark: '#A8281A',
+    onVermilion: '#FCFAF4',
+    vermilionInk: '#FFB4A8',
+    vermilionTint: '#3E2422',
+    vermilionSoft: '#FF7E6C',
+
+    gold: '#F5C42B',
+    goldDark: '#D4A21B',
+    onGold: '#20242B',
+    goldTint: '#3B311A',
+    goldInk: '#F8D56B',
+
+    green: '#237D49',
+    onGreen: '#FCFAF4',
+    greenInk: '#8CE8AC',
+    greenTint: '#1D3A27',
+
+    gem: '#7D3FE0',
+    onGem: '#FCFAF4',
+    gemInk: '#DCC0FF',
+    gemTint: '#322445',
+
+    unitBlue: '#5B8CFF',
+    hpTrack: '#101216',
+    sceneryFar: '#39414F',
+    sceneryMid: '#4B5566',
+    sceneryLight: '#303742',
+    cloud: '#3B4452'
+  })
+});
+
+/* T = semantic tokens; COLORS = legacy-compatible mirror on the SAME live object so every
+   existing `import { COLORS as C }` module automatically follows theme switches. */
+function legacyAliases(p) {
+  return {
+    teal: p.brand,
+    tealDark: p.brandDark,
+    tealDeep: p.name === 'dark' ? '#14245C' : '#122C7E',
+    tealLight: p.brandSoft,
+    blue: p.unitBlue,
+    blueDark: p.brandDark,
+    blueSoft: p.brandSoft,
+    purple: p.gem,
+    purpleDark: p.name === 'dark' ? '#DCC0FF' : '#4E1D99',
+    gold: p.gold,
+    goldDark: p.goldInk,
+    red: p.name === 'dark' ? '#FF7E6C' : '#C53322',
+    green: p.green,
+    ink: p.ink,
+    pencil: p.name === 'dark' ? '#68707D' : '#9A927F',
+    pencilDark: p.inkMuted,
+    paper: p.paper,
+    grid: p.grid,
+    panel: p.surface,
+    grey: p.inkMuted,
+    equipBlue: p.brand
+  };
+}
+
+const T = Object.assign({}, PALETTES.light, legacyAliases(PALETTES.light));
+const COLORS = T;
+
+let activeMode = 'light';
+
+function getThemeMode() {
+  return activeMode;
+}
+
+function isDarkMode() {
+  return activeMode === 'dark';
+}
+
+function setTheme(mode) {
+  const next = mode === 'dark' ? 'dark' : 'light';
+  activeMode = next;
+  const p = PALETTES[next];
+  const merged = Object.assign({}, p, legacyAliases(p));
+  for (const k of Object.keys(T)) delete T[k];
+  for (const k of Object.keys(merged)) T[k] = merged[k];
+
+  if (typeof document !== 'undefined') {
+    try {
+      if (document.documentElement) document.documentElement.setAttribute('data-theme', next);
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', next === 'dark' ? '#1B1E24' : '#F4EFE4');
+    } catch (e) { /* non-browser environment */ }
+  }
+  return T;
+}
+
+/* Brighten dark-era hex colors for chalk-on-charcoal legibility in Ink Night mode. */
+function surfaceColor(hex) {
+  if (!isDarkMode()) return hex;
+  const h = String(hex).replace('#', '');
+  const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+  const t = 0.3;
+  const rr = Math.round(r + (242 - r) * t), gg = Math.round(g + (239 - g) * t), bb = Math.round(b + (230 - b) * t);
+  return '#' + [rr, gg, bb].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+function channelLin(v) {
+  v /= 255;
+  return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+}
+
+function relativeLuminance(hex) {
+  const s = String(hex).trim();
+  if (s.startsWith('rgb')) {
+    const m = s.match(/[\d.]+/g);
+    if (!m || m.length < 3) return 0;
+    return 0.2126 * channelLin(+m[0]) + 0.7152 * channelLin(+m[1]) + 0.0722 * channelLin(+m[2]);
+  }
+  const h = s.replace('#', '');
+  const full = h.length === 3 ? h.split('').map(c => c + c).join('') : h;
+  const r = parseInt(full.slice(0, 2), 16), g = parseInt(full.slice(2, 4), 16), b = parseInt(full.slice(4, 6), 16);
+  return 0.2126 * channelLin(r) + 0.7152 * channelLin(g) + 0.0722 * channelLin(b);
+}
+
+function contrastRatio(a, b) {
+  const la = relativeLuminance(a), lb = relativeLuminance(b);
+  const hi = Math.max(la, lb), lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+  Object.assign(__exports, { getThemeMode, isDarkMode, setTheme, surfaceColor, relativeLuminance, contrastRatio, FONT_UI, FONT_DISPLAY, TYPE, SPACE, MOTION, PALETTES, T, COLORS });
+},
 "src/core/data.js": function(__exports, __require) {
   'use strict';
+  const { COLORS } = __require("src/core/theme.js");
 
 /* Balance tables, constants and lookup maps. All tables are deeply frozen.
    Pure data module — safe to import in Node or browser. */
@@ -10,7 +257,8 @@ var __modules = {
 const W = 360;
 const MIN_H = 600;
 const MAX_H = 820;
-const HEADER_H = 44;
+const HEADER_H = 56;
+const NAV_H = 64;
 const DOCK_H = 128;
 
 const WORLD_W = 1280;
@@ -21,29 +269,7 @@ const SAVE_KEY = 'evolve_or_die_save_v1';
 const CARD_MAX = 20;
 const STARTER_MOBS = Object.freeze(['janitor', 'scrapper', 'caveman']);
 
-const COLORS = Object.freeze({
-  teal: '#0F7E80',
-  tealDark: '#0B6B6D',
-  tealDeep: '#095557',
-  tealLight: '#17999B',
-  blue: '#2E5BDF',
-  blueDark: '#1E45B8',
-  blueSoft: '#6F91F0',
-  purple: '#A83CE8',
-  purpleDark: '#7E25B8',
-  gold: '#F6BE2C',
-  goldDark: '#D99416',
-  red: '#E94532',
-  green: '#42B23B',
-  ink: '#26303D',
-  pencil: '#A8B8CC',
-  pencilDark: '#7E90AA',
-  paper: '#F7FAFD',
-  grid: '#E5ECF4',
-  panel: '#FFFFFF',
-  grey: '#9AA6B4',
-  equipBlue: '#4168E0'
-});
+
 
 const ERAS = [
   { id: 0, name: 'Stone age', fromStage: 1, bg: 'volcano', enemyColor: '#43B03C', title: 'Stone age' },
@@ -166,7 +392,7 @@ const POWER_BY_ID = indexBy(POWERS, 'id');
   Object.freeze(list);
 });
 
-  Object.assign(__exports, { W, MIN_H, MAX_H, HEADER_H, DOCK_H, WORLD_W, LEFT_BASE_X, RIGHT_BASE_X, SAVE_KEY, CARD_MAX, STARTER_MOBS, COLORS, ERAS, UNITS, ENEMY_TYPES, WAVE_POOLS, CARD_DEFS, BASE_UPGRADES, POWERS, DAILY_DEFS, WHEEL_PRIZES, BASE_KEYS, SLOT_UNLOCK_COSTS, UNIT_BY_ID, ENEMY_BY_NAME, CARD_BY_ID, BASE_UPGRADE_BY_ID, POWER_BY_ID });
+  Object.assign(__exports, { W, MIN_H, MAX_H, HEADER_H, NAV_H, DOCK_H, WORLD_W, LEFT_BASE_X, RIGHT_BASE_X, SAVE_KEY, CARD_MAX, STARTER_MOBS, ERAS, UNITS, ENEMY_TYPES, WAVE_POOLS, CARD_DEFS, BASE_UPGRADES, POWERS, DAILY_DEFS, WHEEL_PRIZES, BASE_KEYS, SLOT_UNLOCK_COSTS, UNIT_BY_ID, ENEMY_BY_NAME, CARD_BY_ID, BASE_UPGRADE_BY_ID, POWER_BY_ID, COLORS });
 },
 "src/core/math.js": function(__exports, __require) {
   'use strict';
@@ -279,7 +505,7 @@ function defaultSave() {
     wheelDay: '',
     dailyGiftDay: '',
     dailyGiftStreak: 0,
-    settings: { sfx: true, music: false, shake: true, tutorial: true, reducedMotion: false },
+    settings: { sfx: true, music: false, shake: true, tutorial: true, reducedMotion: false, theme: 'light' },
     lastTab: 'battle'
   };
 }
@@ -366,6 +592,7 @@ function loadSave(storage = defaultStorage()) {
       for (const k of ['sfx', 'music', 'shake', 'tutorial', 'reducedMotion']) {
         if (typeof parsed.settings[k] === 'boolean') s.settings[k] = parsed.settings[k];
       }
+      if (parsed.settings.theme === 'dark' || parsed.settings.theme === 'light') s.settings.theme = parsed.settings.theme;
     }
 
     if (Array.isArray(parsed.mobs)) {
@@ -498,10 +725,12 @@ function dayStart(key) {
 },
 "src/battle/combat.js": function(__exports, __require) {
   'use strict';
+  const { surfaceColor } = __require("src/core/theme.js");
   const { COLORS: C, ERAS, LEFT_BASE_X, RIGHT_BASE_X } = __require("src/core/data.js");
   const { clamp } = __require("src/core/math.js");
 /* Low-level combat primitives: unit construction, damage, healing and transient FX buffers.
    Operates only on the passed BattleSim instance — no global state, no DOM. */
+
 
 
 
@@ -610,7 +839,7 @@ function makeUnit(sim, def, side, x, lane, extra) {
     accentTail: !!def.accentTail,
     hurt: 0, flash: 0, freeze: 0, rage: 0, recoil: 0, healAnim: 0,
     dead: false, deadT: 0, spawnT: 0,
-    color: isAlly ? C.blue : ERAS[sim.era].enemyColor,
+    color: isAlly ? C.blue : surfaceColor(ERAS[sim.era].enemyColor),
     reward: def.reward || Math.round(6 + sim.stage * 1.5),
     boss: !!def.boss
   }, extra || {});
@@ -1546,13 +1775,13 @@ function createBattle(opts) {
 "src/render/primitives.js": function(__exports, __require) {
   'use strict';
   const { COLORS: C } = __require("src/core/data.js");
+  const { FONT_UI, FONT_DISPLAY, TYPE } = __require("src/core/theme.js");
   const { clamp } = __require("src/core/math.js");
-/* Hand-drawn sketch primitives. Stable integer hashes (no per-frame line boiling),
-   fast text rendering without save/restore churn, and cached color mixing. */
+/* Ink & Paper Zine primitives: hand-inked shapes, hard offset sticker shadows,
+   chamfered cuts, marker strokes, display/UI typography helpers and cached color mixing. */
 
 
 
-const FONT_STACK = '"Trebuchet MS", "Segoe UI", Arial, sans-serif';
 
 function hash(n) {
   let x = Math.imul(Math.floor(n * 100) ^ 0x9E3779B9, 0x85EBCA6B);
@@ -1598,7 +1827,7 @@ function seg(ctx, x1, y1, x2, y2) {
 function poly(ctx, pts, color, width, seed, wobble, close) {
   if (!pts || pts.length < 2) return;
   const s = seed || 1, amp = wobble == null ? 0.7 : wobble;
-  ctx.strokeStyle = color || C.blue;
+  ctx.strokeStyle = color || C.brand;
   ctx.lineWidth = width || 2;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -1631,9 +1860,22 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+/* Chamfered "ticket" cut: top-left and bottom-right corners sliced at 45deg. */
+function chamferPath(ctx, x, y, w, h, c) {
+  const k = Math.max(0, Math.min(c == null ? 8 : c, w * 0.45, h * 0.45));
+  ctx.beginPath();
+  ctx.moveTo(x + k, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + h - k);
+  ctx.lineTo(x + w - k, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(x, y + k);
+  ctx.closePath();
+}
+
 function sketchRoundRect(ctx, x, y, w, h, r, color, width, fill, seed, wobble) {
   const s = seed || Math.abs(Math.round(x * 7 + y * 13)) || 1;
-  const col = color || C.blue;
+  const col = color || C.brand;
   const lw = width || 2.2;
   if (fill) {
     ctx.fillStyle = fill;
@@ -1663,10 +1905,59 @@ function sketchRoundRect(ctx, x, y, w, h, r, color, width, fill, seed, wobble) {
   }
 }
 
+/* Hard offset "sticker" shadow (risograph misregistration — zero blur). */
+function stickerShadow(ctx, x, y, w, h, r, dx, dy, color, shape) {
+  const offX = dx == null ? 3 : dx, offY = dy == null ? 3 : dy;
+  ctx.fillStyle = color || C.shadow;
+  if (shape === 'chamfer') chamferPath(ctx, x + offX, y + offY, w, h, r);
+  else roundRectPath(ctx, x + offX, y + offY, w, h, r);
+  ctx.fill();
+}
+
+/* Inked box with optional hard offset shadow and chamfered corners.
+   opts: { fill, border, lw, r, shadow:[dx,dy,color], shape:'round'|'chamfer', seed, wobble, dashed } */
+function inkBox(ctx, x, y, w, h, opts = {}) {
+  const shape = opts.shape || 'round';
+  const r = opts.r == null ? 10 : opts.r;
+  const lw = opts.lw == null ? 2 : opts.lw;
+  const sh = opts.shadow;
+  if (sh) {
+    ctx.fillStyle = sh[2] || C.shadow;
+    if (shape === 'chamfer') chamferPath(ctx, x + sh[0], y + sh[1], w, h, r);
+    else roundRectPath(ctx, x + sh[0], y + sh[1], w, h, r);
+    ctx.fill();
+  }
+  if (opts.fill) {
+    ctx.fillStyle = opts.fill;
+    if (shape === 'chamfer') chamferPath(ctx, x, y, w, h, r);
+    else roundRectPath(ctx, x, y, w, h, r);
+    ctx.fill();
+  }
+  if (opts.border !== 'none') {
+    ctx.save();
+    ctx.strokeStyle = opts.border || C.border;
+    ctx.lineWidth = lw;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (opts.dashed) ctx.setLineDash(opts.dashed);
+    if (shape === 'chamfer') {
+      chamferPath(ctx, x, y, w, h, r);
+    } else if (opts.wobble) {
+      ctx.restore();
+      sketchRoundRect(ctx, x, y, w, h, r, opts.border || C.border, lw, null, opts.seed, opts.wobble);
+      return;
+    } else {
+      roundRectPath(ctx, x, y, w, h, r);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function brackets(ctx, x, y, w, h, color, alpha, thickness) {
   ctx.save();
   ctx.globalAlpha = alpha == null ? 1 : alpha;
-  const col = color || C.blue;
+  const col = color || C.brand;
   const L = Math.min(16, w * 0.22, h * 0.3);
   const sw = thickness || 2.4;
   line(ctx, x, y + L, x, y, col, sw, 1, 0.4);
@@ -1716,12 +2007,109 @@ function ring(ctx, x, y, r, color, width, alpha) {
   ctx.restore();
 }
 
-function txt(ctx, s, x, y, size, color, align, weight, font) {
-  ctx.font = (weight || '600') + ' ' + Math.round(size || 14) + 'px ' + (font || FONT_STACK);
+/* UI text (Space Grotesk). `spacing` optional letter-spacing in px (for tracked eyebrows). */
+function txt(ctx, s, x, y, size, color, align, weight, font, spacing) {
+  ctx.font = (weight || '600') + ' ' + (Math.round((size || 14) * 10) / 10) + 'px ' + (font || FONT_UI);
   ctx.fillStyle = color || C.ink;
   ctx.textAlign = align || 'left';
   ctx.textBaseline = 'middle';
+  if (spacing) {
+    try { ctx.letterSpacing = spacing + 'px'; } catch (e) { /* older engines */ }
+  }
   ctx.fillText(String(s), x, y);
+  if (spacing) {
+    try { ctx.letterSpacing = '0px'; } catch (e) { /* noop */ }
+  }
+}
+
+/* Display text (Bangers). opts: { color, align, size, outline, outlineW, spacing, alpha, strokeOnly } */
+function display(ctx, s, x, y, size, color, opts = {}) {
+  const px = Math.round((size || 26) * 10) / 10;
+  ctx.save();
+  if (opts.alpha != null) ctx.globalAlpha *= opts.alpha;
+  ctx.font = px + 'px ' + FONT_DISPLAY;
+  ctx.textAlign = opts.align || 'center';
+  ctx.textBaseline = 'middle';
+  try { ctx.letterSpacing = (opts.spacing == null ? 0.8 : opts.spacing) + 'px'; } catch (e) { /* noop */ }
+  if (opts.outline) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = opts.outlineW || 4;
+    ctx.strokeStyle = opts.outline;
+    ctx.strokeText(String(s), x, y);
+  }
+  if (!opts.strokeOnly) {
+    ctx.fillStyle = color || C.ink;
+    ctx.fillText(String(s), x, y);
+  }
+  ctx.restore();
+}
+
+/* Tracked uppercase section label: "── EYEBROW ─────────" */
+function eyebrow(ctx, s, x, y, color, align, lineW) {
+  const col = color || C.inkMuted;
+  ctx.font = '700 ' + TYPE.eyebrow + 'px ' + FONT_UI;
+  ctx.fillStyle = col;
+  ctx.textAlign = align || 'left';
+  ctx.textBaseline = 'middle';
+  try { ctx.letterSpacing = '1.4px'; } catch (e) { /* noop */ }
+  ctx.fillText(String(s).toUpperCase(), x, y);
+  try { ctx.letterSpacing = '0px'; } catch (e) { /* noop */ }
+  if (lineW) {
+    const tw = ctx.measureText(String(s).toUpperCase()).width + 8;
+    const y2 = Math.round(y);
+    if ((align || 'left') === 'left') {
+      ctx.fillStyle = C.line;
+      ctx.fillRect(x + tw + 4, y2, Math.max(0, lineW - tw - 4), 1.5);
+    }
+  }
+}
+
+/* Marker highlighter stroke behind text (low-opacity color bar). */
+function marker(ctx, x, y, w, h, color, alpha, seed) {
+  ctx.save();
+  ctx.globalAlpha *= alpha == null ? 0.9 : alpha;
+  ctx.fillStyle = color || C.gold;
+  const s = seed || 1;
+  ctx.beginPath();
+  ctx.moveTo(x + jit(s, 1, 1.5), y + h * 0.25);
+  ctx.lineTo(x + w + jit(s, 2, 1.5), y + jit(s, 3, 1.5));
+  ctx.lineTo(x + w - 2 + jit(s, 4, 1.5), y + h + jit(s, 5, 1.2));
+  ctx.lineTo(x + 2 + jit(s, 6, 1.5), y + h - 1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/* Rough hand-inked underline stroke. */
+function underline(ctx, x1, x2, y, color, width, seed) {
+  line(ctx, x1, y, x2, y + 0.5, color || C.brand, width || 3, seed || 7, 1.4);
+}
+
+/* Small rotated sticker label ("NEW", "FREE", stage number). */
+function sticker(ctx, s, cx, cy, opts = {}) {
+  const fs = opts.size || 9.5;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(opts.rot == null ? -0.08 : opts.rot);
+  ctx.font = '700 ' + fs + 'px ' + FONT_UI;
+  try { ctx.letterSpacing = '0.6px'; } catch (e) { /* noop */ }
+  const tw = ctx.measureText(String(s)).width;
+  const w = tw + (opts.padX == null ? 12 : opts.padX * 2);
+  const h = fs + (opts.padY == null ? 8 : opts.padY * 2);
+  ctx.fillStyle = opts.bg || C.vermilion;
+  roundRectPath(ctx, -w / 2, -h / 2, w, h, h / 2);
+  ctx.fill();
+  if (opts.border !== 'none') {
+    ctx.strokeStyle = opts.border || C.border;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+  ctx.fillStyle = opts.color || C.onVermilion;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(s), 0, 0.5);
+  ctx.restore();
+  return w;
 }
 
 /* Color helpers with caching (no repeated hex parsing in hot loops). */
@@ -1748,14 +2136,22 @@ function mixColor(a, b, t) {
   return 'rgb(' + r + ',' + g + ',' + bl + ')';
 }
 
-  Object.assign(__exports, { hash, line, seg, poly, roundRectPath, sketchRoundRect, brackets, circle, fillCircle, ring, txt, mixColor });
+/* Perceived luminance (0..1) to choose ink vs paper text on arbitrary fills. */
+function isLightColor(hex) {
+  const c = parseHex(hex);
+  return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 > 0.62;
+}
+
+  Object.assign(__exports, { hash, line, seg, poly, roundRectPath, chamferPath, sketchRoundRect, stickerShadow, inkBox, brackets, circle, fillCircle, ring, txt, display, eyebrow, marker, underline, sticker, mixColor, isLightColor });
 },
 "src/render/background.js": function(__exports, __require) {
   'use strict';
   const { COLORS: C, W } = __require("src/core/data.js");
+  const { getThemeMode } = __require("src/core/theme.js");
   const { line, poly, circle, roundRectPath } = __require("src/render/primitives.js");
   const { hash } = __require("src/render/primitives.js");
 /* Notebook paper + seamless parallax pencil scenery per era + world-locked ground details. */
+
 
 
 
@@ -1783,7 +2179,7 @@ function makeSurface(w, h) {
 }
 
 function getPaper(w, h) {
-  const key = 'paper:' + w + 'x' + h + ':' + currentScale;
+  const key = 'paper:' + getThemeMode() + ':' + w + 'x' + h + ':' + currentScale;
   let cv = cache.get(key);
   if (cv) return cv;
   const s = makeSurface(w, h);
@@ -1797,7 +2193,7 @@ function getPaper(w, h) {
   s.c.fillStyle = C.grid;
   for (let x = 0; x < cw; x += minor) s.c.fillRect(x, 0, 1, ch);
   for (let y = 0; y < ch; y += minor) s.c.fillRect(0, y, cw, 1);
-  s.c.fillStyle = '#D6E2F0';
+  s.c.fillStyle = C.gridMajor || '#D9CEB8';
   for (let x = 0; x < cw; x += major) s.c.fillRect(x, 0, 2, ch);
   for (let y = 0; y < ch; y += major) s.c.fillRect(0, y, cw, 2);
   cv = s.cv;
@@ -1813,12 +2209,12 @@ function wrapped(ctx, x, fn) {
 }
 
 function drawFarTile(ctx, era) {
-  const p = '#C6D3E4', p2 = '#B0C0D5', p3 = '#D5E0EE';
+  const p = C.sceneryLight || '#CBD2DD', p2 = C.sceneryFar || '#B4BCC9', p3 = C.sceneryMid || '#9FA9B8';
   const base = TILE_H - 12;
 
   if (era === 0) {
     // Rolling volcanic mountain ridge (seamless periodic silhouette)
-    ctx.strokeStyle = p; ctx.fillStyle = 'rgba(196,210,227,0.28)'; ctx.lineWidth = 1.6;
+    ctx.strokeStyle = p; ctx.fillStyle = p; ctx.globalAlpha = 0.32; ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(0, TILE_H);
     for (let x = 0; x <= TILE_W; x += 10) {
@@ -1829,6 +2225,7 @@ function drawFarTile(ctx, era) {
     ctx.lineTo(TILE_W, TILE_H);
     ctx.closePath();
     ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = 1;
 
     // Two volcanoes with smoke puffs
     for (const vx of [150, 520]) {
@@ -1874,7 +2271,7 @@ function drawFarTile(ctx, era) {
 
     for (const tx of [80, 260, 470, 650]) {
       wrapped(ctx, tx, x => {
-        ctx.fillStyle = '#F7FAFD'; ctx.strokeStyle = p2; ctx.lineWidth = 1.6;
+        ctx.fillStyle = C.paper; ctx.strokeStyle = p2; ctx.lineWidth = 1.6;
         ctx.fillRect(x - 22, base - 135, 44, 135);
         ctx.strokeRect(x - 22, base - 135, 44, 135);
         poly(ctx, [[x - 27, base - 135], [x, base - 172], [x + 27, base - 135]], p2, 1.6, 70 + x, 0.6, true);
@@ -1889,9 +2286,10 @@ function drawFarTile(ctx, era) {
     heights.forEach((bh, i) => {
       const bx = 8 + i * 80;
       wrapped(ctx, bx, x => {
-        ctx.fillStyle = 'rgba(196,210,227,0.16)';
+        ctx.fillStyle = p; ctx.globalAlpha = 0.22;
         ctx.strokeStyle = p; ctx.lineWidth = 1.5;
         ctx.fillRect(x, base - bh, 52, bh);
+        ctx.globalAlpha = 1;
         ctx.strokeRect(x, base - bh, 52, bh);
         ctx.strokeStyle = p3; ctx.lineWidth = 1.1;
         for (let r = 0; r < Math.floor(bh / 22) - 1; r++) {
@@ -1927,7 +2325,7 @@ function drawFarTile(ctx, era) {
 }
 
 function getFarLayer(era) {
-  const key = 'far:' + era + ':' + currentScale;
+  const key = 'far:' + getThemeMode() + ':' + era + ':' + currentScale;
   let cv = cache.get(key);
   if (cv) return cv;
   const s = makeSurface(TILE_W, TILE_H);
@@ -1943,7 +2341,7 @@ function drawBattleBackground(ctx, era, groundY, H, camLeft, time) {
 
   // Faint drifting pencil clouds (very slow parallax)
   ctx.save();
-  ctx.strokeStyle = '#DCE6F3';
+  ctx.strokeStyle = C.cloud || '#C4CCD8';
   ctx.lineWidth = 1.4;
   for (let i = 0; i < 4; i++) {
     const span = W + 140;
@@ -1968,10 +2366,10 @@ function drawBattleBackground(ctx, era, groundY, H, camLeft, time) {
 
 /* World-space ground line & pebbles — drawn inside camera transform so motion reads clearly. */
 function drawGroundStrip(ctx, camLeft, viewW, groundY) {
-  ctx.fillStyle = 'rgba(111,145,240,0.05)';
+  ctx.fillStyle = getThemeMode() === 'dark' ? 'rgba(123,162,255,0.08)' : 'rgba(29,72,201,0.06)';
   ctx.fillRect(camLeft - 20, groundY, viewW + 40, 30);
   ctx.fillStyle = C.ink;
-  ctx.fillRect(camLeft - 20, groundY - 1, viewW + 40, 2.2);
+  ctx.fillRect(camLeft - 20, groundY - 1, viewW + 40, 2.4);
 
   const startCell = Math.floor((camLeft - 32) / 32);
   const endCell = Math.ceil((camLeft + viewW + 32) / 32);
@@ -2296,9 +2694,9 @@ function drawStickman(ctx, x, y, o) {
     const bw = Math.min(40, 24 * s), bh = 3.5;
     const bx = x - bw / 2;
     const by = y - (flying ? 104 : 56) * s - ((o.boss || o.big) ? 14 : 0);
-    ctx.fillStyle = '#E4EBF4';
+    ctx.fillStyle = C.hpTrack || '#E3DAC8';
     ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
-    ctx.fillStyle = o.enemy ? C.red : C.green;
+    ctx.fillStyle = o.enemy ? C.red : C.blue;
     ctx.fillRect(bx, by, bw * clamp(hp, 0, 1), bh);
   }
 }
@@ -2495,39 +2893,42 @@ function drawWeapon(ctx, hx, hy, wp, s, col, ang, pull, recoil, time, o) {
   'use strict';
   const { COLORS: C } = __require("src/core/data.js");
   const { line, poly, circle, fillCircle, roundRectPath, sketchRoundRect } = __require("src/render/primitives.js");
-/* Vector icons for currency, navigation, stat cards and superpowers. */
+/* Inked vector icons for currency, navigation, cards and superpowers.
+   Stroke-first style with consistent 2.2–2.6px weights so glyphs read crisply at 20–26px. */
 
 
 
 function iconGem(ctx, x, y, r) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.fillStyle = C.purple;
+  const body = C.gem || C.purple;
+  const edge = C.name === 'dark' ? '#3B1D6E' : '#3A137A';
+  ctx.fillStyle = body;
   ctx.beginPath();
-  ctx.moveTo(-r * 0.45, -r * 0.85);
-  ctx.lineTo(r * 0.45, -r * 0.85);
-  ctx.lineTo(r * 0.95, -r * 0.2);
+  ctx.moveTo(-r * 0.48, -r * 0.85);
+  ctx.lineTo(r * 0.48, -r * 0.85);
+  ctx.lineTo(r * 0.98, -r * 0.18);
   ctx.lineTo(0, r * 0.95);
-  ctx.lineTo(-r * 0.95, -r * 0.2);
+  ctx.lineTo(-r * 0.98, -r * 0.18);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#D98BFF';
+  ctx.fillStyle = '#D9A6FF';
   ctx.beginPath();
-  ctx.moveTo(-r * 0.45, -r * 0.85);
-  ctx.lineTo(r * 0.45, -r * 0.85);
-  ctx.lineTo(r * 0.2, -r * 0.2);
-  ctx.lineTo(-r * 0.2, -r * 0.2);
+  ctx.moveTo(-r * 0.48, -r * 0.85);
+  ctx.lineTo(r * 0.48, -r * 0.85);
+  ctx.lineTo(r * 0.22, -r * 0.18);
+  ctx.lineTo(-r * 0.22, -r * 0.18);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = C.purpleDark;
-  ctx.lineWidth = Math.max(1.2, r * 0.14);
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = Math.max(1.2, r * 0.16);
   ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(-r * 0.45, -r * 0.85);
-  ctx.lineTo(r * 0.45, -r * 0.85);
-  ctx.lineTo(r * 0.95, -r * 0.2);
+  ctx.moveTo(-r * 0.48, -r * 0.85);
+  ctx.lineTo(r * 0.48, -r * 0.85);
+  ctx.lineTo(r * 0.98, -r * 0.18);
   ctx.lineTo(0, r * 0.95);
-  ctx.lineTo(-r * 0.95, -r * 0.2);
+  ctx.lineTo(-r * 0.98, -r * 0.18);
   ctx.closePath();
   ctx.stroke();
   ctx.restore();
@@ -2540,19 +2941,21 @@ function iconCoin(ctx, x, y, r) {
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = C.goldDark;
-  ctx.lineWidth = Math.max(1.2, r * 0.16);
+  ctx.strokeStyle = C.name === 'dark' ? '#7A5000' : '#8A5E00';
+  ctx.lineWidth = Math.max(1.3, r * 0.18);
   ctx.stroke();
   ctx.strokeStyle = '#FFF3B0';
-  ctx.lineWidth = Math.max(1, r * 0.13);
+  ctx.lineWidth = Math.max(1, r * 0.14);
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.65, Math.PI * 1.05, Math.PI * 1.85);
+  ctx.arc(0, 0, r * 0.64, Math.PI * 1.05, Math.PI * 1.8);
   ctx.stroke();
-  ctx.strokeStyle = C.goldDark;
-  ctx.lineWidth = Math.max(1.2, r * 0.14);
+  ctx.strokeStyle = '#8A5E00';
+  ctx.lineWidth = Math.max(1.3, r * 0.16);
   ctx.beginPath();
-  ctx.moveTo(-r * 0.3, -r * 0.05);
-  ctx.lineTo(r * 0.3, -r * 0.05);
+  ctx.moveTo(-r * 0.28, -r * 0.02);
+  ctx.lineTo(r * 0.28, -r * 0.02);
+  ctx.moveTo(0, -r * 0.32);
+  ctx.lineTo(0, r * 0.32);
   ctx.stroke();
   ctx.restore();
 }
@@ -2561,36 +2964,39 @@ function iconMeat(ctx, x, y, r) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-0.3);
-  // bone ends
+  // Bone
   ctx.fillStyle = '#FFF8EE';
-  ctx.strokeStyle = '#D9C6B0';
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = C.name === 'dark' ? '#7C6A55' : '#B49E85';
+  ctx.lineWidth = Math.max(1, r * 0.14);
   ctx.beginPath();
-  ctx.arc(-r * 1.05, -r * 0.25, r * 0.32, 0, Math.PI * 2);
-  ctx.arc(-r * 1.05, r * 0.25, r * 0.32, 0, Math.PI * 2);
+  ctx.arc(-r * 1.02, -r * 0.24, r * 0.32, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillRect(-r * 1.05, -r * 0.2, r * 0.6, r * 0.4);
-  // meat body
-  ctx.fillStyle = C.red;
-  ctx.beginPath();
-  ctx.ellipse(r * 0.1, 0, r * 0.95, r * 0.72, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#B62B1D';
-  ctx.lineWidth = 1.2;
   ctx.stroke();
-  ctx.fillStyle = '#FF8A7A';
   ctx.beginPath();
-  ctx.ellipse(r * 0.0, -r * 0.2, r * 0.42, r * 0.2, -0.2, 0, Math.PI * 2);
+  ctx.arc(-r * 1.02, r * 0.24, r * 0.32, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Meat body
+  ctx.fillStyle = C.vermilion || C.red;
+  ctx.beginPath();
+  ctx.ellipse(r * 0.12, 0, r * 0.95, r * 0.72, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = C.name === 'dark' ? '#1A0B09' : '#7A1A10';
+  ctx.lineWidth = Math.max(1.1, r * 0.15);
+  ctx.stroke();
+  ctx.fillStyle = '#FF9C8C';
+  ctx.beginPath();
+  ctx.ellipse(r * 0.0, -r * 0.2, r * 0.42, r * 0.18, -0.2, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
+/* Gear icon with a true cut-out center (theme aware). */
 function drawGear(ctx, x, y, r, color) {
   ctx.save();
   ctx.translate(x, y);
-  const col = color || '#FFFFFF';
+  const col = color || C.ink;
   ctx.fillStyle = col;
-  ctx.strokeStyle = col;
   ctx.beginPath();
   for (let i = 0; i < 32; i++) {
     const tooth = i % 4 === 1 || i % 4 === 2;
@@ -2600,102 +3006,105 @@ function drawGear(ctx, x, y, r, color) {
     if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   }
   ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = C.teal;
+  ctx.fill('evenodd');
+  ctx.globalCompositeOperation = 'destination-out';
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.38, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
+/* Navigation glyphs. `s` is the icon box size; drawn centered on (x, y). */
 function drawNavIcon(ctx, id, x, y, s, color) {
   ctx.save();
   ctx.translate(x, y);
-  const col = color || '#FFFFFF';
+  const col = color || C.ink;
   ctx.strokeStyle = col;
   ctx.fillStyle = col;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = Math.max(2, s * 0.095);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const r = s * 0.5;
   if (id === 'shop') {
-    poly(ctx, [[-r * 0.95, -r * 0.55], [-r * 0.7, -r * 0.55], [-r * 0.45, r * 0.35], [r * 0.7, r * 0.35], [r * 0.9, -r * 0.35], [-r * 0.55, -r * 0.35]], col, 1.9, 4, 0.25);
-    circle(ctx, -r * 0.3, r * 0.68, r * 0.16, col, 1.8, null, 5, 0);
-    circle(ctx, r * 0.5, r * 0.68, r * 0.16, col, 1.8, null, 6, 0);
+    // Market stall / gift bag with handle
+    roundRectPath(ctx, -r * 0.78, -r * 0.34, r * 1.56, r * 1.24, r * 0.2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.34, r * 0.42, Math.PI, 0);
+    ctx.stroke();
+    line(ctx, 0, 0.02 * r, 0, r * 0.56, col, ctx.lineWidth, 4, 0);
+    line(ctx, -r * 0.34, r * 0.2, r * 0.34, r * 0.2, col, ctx.lineWidth, 5, 0);
   } else if (id === 'mobs') {
+    // Two fighter silhouettes (heads + shoulders)
+    circle(ctx, -r * 0.34, -r * 0.44, r * 0.26, col, ctx.lineWidth, null, 11, 0);
     ctx.beginPath();
-    for (let i = -8; i <= 8; i++) {
-      const t = i / 8;
-      const yy = t * r * 0.95;
-      const xx = Math.sin(t * Math.PI * 1.2) * r * 0.55;
-      if (i === -8) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
-    }
+    ctx.arc(-r * 0.34, r * 0.66, r * 0.62, Math.PI * 1.12, Math.PI * 1.88);
     ctx.stroke();
+    circle(ctx, r * 0.42, -r * 0.3, r * 0.22, col, ctx.lineWidth, null, 12, 0);
     ctx.beginPath();
-    for (let i = -8; i <= 8; i++) {
-      const t = i / 8;
-      const yy = t * r * 0.95;
-      const xx = -Math.sin(t * Math.PI * 1.2) * r * 0.55;
-      if (i === -8) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
-    }
+    ctx.arc(r * 0.42, r * 0.74, r * 0.52, Math.PI * 1.16, Math.PI * 1.84);
     ctx.stroke();
-    for (let i = -3; i <= 3; i += 2) {
-      const t = i / 4;
-      const yy = t * r * 0.85;
-      const xx = Math.sin(t * Math.PI * 1.2) * r * 0.5;
-      line(ctx, xx, yy, -xx, yy, col, 1.3, 10 + i, 0);
-    }
   } else if (id === 'battle') {
-    line(ctx, -r * 0.8, -r * 0.8, r * 0.8, r * 0.8, col, 2.4, 31, 0.2);
-    line(ctx, r * 0.8, -r * 0.8, -r * 0.8, r * 0.8, col, 2.4, 32, 0.2);
-    line(ctx, -r * 0.85, r * 0.3, -r * 0.3, r * 0.85, col, 2.2, 33, 0);
-    line(ctx, r * 0.85, r * 0.3, r * 0.3, r * 0.85, col, 2.2, 34, 0);
+    // Crossed swords
+    const lw = Math.max(2.4, s * 0.115);
+    line(ctx, -r * 0.72, r * 0.72, r * 0.78, -r * 0.78, col, lw, 31, 0);
+    line(ctx, r * 0.72, r * 0.72, -r * 0.78, -r * 0.78, col, lw, 32, 0);
+    line(ctx, -r * 0.86, r * 0.36, -r * 0.36, r * 0.86, col, lw * 0.9, 33, 0);
+    line(ctx, r * 0.86, r * 0.36, r * 0.36, r * 0.86, col, lw * 0.9, 34, 0);
   } else if (id === 'cards') {
-    sketchRoundRect(ctx, -r * 0.72, -r * 0.82, r * 1.44, r * 1.64, 4, col, 2);
-    line(ctx, 0, r * 0.38, 0, -r * 0.4, col, 2.4, 41, 0);
-    poly(ctx, [[-r * 0.34, -r * 0.02], [0, -r * 0.42], [r * 0.34, -r * 0.02]], col, 2.4, 42, 0);
-  } else if (id === 'evolution') {
-    ctx.beginPath();
-    for (let i = 0; i <= 28; i++) {
-      const a = i * 0.38, rr = (i / 28) * r * 0.85;
-      const px = Math.cos(a) * rr, py = Math.sin(a) * rr * 0.8;
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    }
+    // Overlapping cards
+    roundRectPath(ctx, -r * 0.78, -r * 0.62, r * 1.12, r * 1.5, r * 0.16);
     ctx.stroke();
-    fillCircle(ctx, r * 0.75, -r * 0.65, 2.2, col);
-    fillCircle(ctx, -r * 0.6, r * 0.7, 1.6, col);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.1, -r * 0.74);
+    ctx.lineTo(r * 0.62, -r * 0.74);
+    ctx.quadraticCurveTo(r * 0.82, -r * 0.74, r * 0.82, -r * 0.52);
+    ctx.lineTo(r * 0.82, r * 0.56);
+    ctx.stroke();
+    line(ctx, -r * 0.22, -r * 0.12, -r * 0.22, r * 0.42, col, ctx.lineWidth, 41, 0);
+    line(ctx, -r * 0.48, r * 0.14, -r * 0.22, -r * 0.14, col, ctx.lineWidth, 42, 0);
+    line(ctx, r * 0.04, r * 0.14, -r * 0.22, -r * 0.14, col, ctx.lineWidth, 43, 0);
+  } else if (id === 'evolution') {
+    // Ascending arrow with double chevron
+    const lw = Math.max(2.2, s * 0.105);
+    line(ctx, -r * 0.62, r * 0.68, r * 0.58, -r * 0.6, col, lw, 51, 0);
+    poly(ctx, [[-r * 0.18, -r * 0.68], [r * 0.66, -r * 0.68], [r * 0.66, r * 0.18]], col, lw, 52, 0);
+    poly(ctx, [[-r * 0.62, -r * 0.1], [-r * 0.1, -r * 0.1], [-r * 0.1, -r * 0.62]], col, lw, 53, 0);
   }
   ctx.restore();
 }
 
 function drawCardIcon(ctx, id, x, y, s, color) {
-  const col = color || C.blue;
+  const col = color || C.brand;
   ctx.save();
   ctx.translate(x, y);
   ctx.strokeStyle = col;
   ctx.fillStyle = col;
-  ctx.lineWidth = 2.3;
+  ctx.lineWidth = Math.max(2, s * 0.085);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const r = s * 0.5;
   switch (id) {
     case 'hand': { // heart for health
-      ctx.fillStyle = '#E94532';
+      ctx.fillStyle = C.vermilion || C.red;
       ctx.beginPath();
-      ctx.moveTo(0, r * 0.65);
-      ctx.bezierCurveTo(-r * 1.1, -r * 0.05, -r * 0.65, -r * 0.95, 0, -r * 0.4);
-      ctx.bezierCurveTo(r * 0.65, -r * 0.95, r * 1.1, -r * 0.05, 0, r * 0.65);
+      ctx.moveTo(0, r * 0.68);
+      ctx.bezierCurveTo(-r * 1.1, -r * 0.05, -r * 0.65, -r * 0.95, 0, -r * 0.38);
+      ctx.bezierCurveTo(r * 0.65, -r * 0.95, r * 1.1, -r * 0.05, 0, r * 0.68);
       ctx.fill();
+      ctx.strokeStyle = C.name === 'dark' ? '#1A0B09' : '#7A1A10';
+      ctx.lineWidth = Math.max(1.3, s * 0.06);
+      ctx.stroke();
       break;
     }
     case 'sword':
-      line(ctx, -r * 0.55, r * 0.55, r * 0.55, -r * 0.55, col, 3.2, 53, 0.2);
-      line(ctx, -r * 0.52, r * 0.05, -r * 0.05, r * 0.52, col, 2.8, 54, 0.2);
+      line(ctx, -r * 0.55, r * 0.55, r * 0.55, -r * 0.55, col, s * 0.14, 53, 0);
+      line(ctx, -r * 0.52, r * 0.05, -r * 0.05, r * 0.52, col, s * 0.12, 54, 0);
       break;
     case 'clock':
-      circle(ctx, 0, 0, r * 0.72, col, 2.3, null, 55, 0.1);
-      line(ctx, 0, 0, 0, -r * 0.45, col, 2.4, 56, 0);
-      line(ctx, 0, 0, r * 0.3, r * 0.18, col, 2.4, 57, 0);
+      circle(ctx, 0, 0, r * 0.72, col, s * 0.09, null, 55, 0);
+      line(ctx, 0, 0, 0, -r * 0.45, col, s * 0.1, 56, 0);
+      line(ctx, 0, 0, r * 0.3, r * 0.18, col, s * 0.1, 57, 0);
       break;
     case 'meat': iconMeat(ctx, 0, 0, r * 0.85); break;
     case 'coin': iconCoin(ctx, 0, 0, r * 0.85); break;
@@ -2718,65 +3127,67 @@ function drawCardIcon(ctx, id, x, y, s, color) {
       sketchRoundRect(ctx, -r * 0.75, -r * 0.75, r * 1.5, r * 1.5, 4, C.green, 2.2);
       break;
     case 'burst':
-      circle(ctx, 0, 0, r * 0.32, col, 2.4, null, 58, 0);
+      circle(ctx, 0, 0, r * 0.32, col, s * 0.09, null, 58, 0);
       for (let i = 0; i < 8; i++) {
         const a = (i * Math.PI) / 4;
-        line(ctx, Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5, Math.cos(a) * r * 0.85, Math.sin(a) * r * 0.85, col, 2.2, 70 + i, 0);
+        line(ctx, Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5, Math.cos(a) * r * 0.85, Math.sin(a) * r * 0.85, col, s * 0.085, 70 + i, 0);
       }
       break;
     case 'up':
-      line(ctx, 0, r * 0.6, 0, -r * 0.5, col, 2.8, 80, 0);
-      poly(ctx, [[-r * 0.42, -r * 0.08], [0, -r * 0.55], [r * 0.42, -r * 0.08]], col, 2.8, 81, 0);
+      line(ctx, 0, r * 0.6, 0, -r * 0.5, col, s * 0.11, 80, 0);
+      poly(ctx, [[-r * 0.42, -r * 0.08], [0, -r * 0.55], [r * 0.42, -r * 0.08]], col, s * 0.11, 81, 0);
       break;
     case 'base':
-      poly(ctx, [[-r * 0.7, r * 0.55], [-r * 0.7, -r * 0.2], [0, -r * 0.65], [r * 0.7, -r * 0.2], [r * 0.7, r * 0.55]], col, 2.4, 82, 0.2, true);
+      poly(ctx, [[-r * 0.7, r * 0.55], [-r * 0.7, -r * 0.2], [0, -r * 0.65], [r * 0.7, -r * 0.2], [r * 0.7, r * 0.55]], col, s * 0.1, 82, 0, true);
       break;
     case 'army':
       for (let i = -1; i <= 1; i++) {
-        circle(ctx, i * r * 0.48, -r * 0.32, r * 0.18, col, 2, null, 83 + i, 0);
-        line(ctx, i * r * 0.48, -r * 0.1, i * r * 0.48, r * 0.5, col, 2, 86 + i, 0);
+        circle(ctx, i * r * 0.48, -r * 0.32, r * 0.18, col, s * 0.08, null, 83 + i, 0);
+        line(ctx, i * r * 0.48, -r * 0.1, i * r * 0.48, r * 0.5, col, s * 0.08, 86 + i, 0);
       }
       break;
     default:
-      circle(ctx, 0, 0, r * 0.6, col, 2);
+      circle(ctx, 0, 0, r * 0.6, col, s * 0.09);
   }
   ctx.restore();
 }
 
 function drawPowerIcon(ctx, id, x, y, s, color) {
-  const col = color || C.blue;
+  const col = color || C.brand;
   ctx.save();
   ctx.translate(x, y);
   ctx.strokeStyle = col;
   ctx.fillStyle = col;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = Math.max(2, s * 0.085);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const r = s * 0.5;
   switch (id) {
     case 'meteor':
       fillCircle(ctx, r * 0.25, r * 0.25, r * 0.36, col);
-      line(ctx, -r * 0.65, -r * 0.65, r * 0.05, r * 0.05, col, 3, 91, 0);
+      line(ctx, -r * 0.65, -r * 0.65, r * 0.05, r * 0.05, col, s * 0.12, 91, 0);
       line(ctx, -r * 0.35, -r * 0.75, r * 0.1, r * 0.3, '#FFB36B', 1.6, 92, 0);
       break;
     case 'rage':
-      poly(ctx, [[r * 0.15, -r * 0.85], [-r * 0.55, r * 0.05], [-r * 0.05, r * 0.05], [-r * 0.2, r * 0.85], [r * 0.55, -r * 0.12], [r * 0.05, -r * 0.12]], col, 2.2, 93, 0, true);
+      poly(ctx, [[r * 0.15, -r * 0.85], [-r * 0.55, r * 0.05], [-r * 0.05, r * 0.05], [-r * 0.2, r * 0.85], [r * 0.55, -r * 0.12], [r * 0.05, -r * 0.12]], col, s * 0.09, 93, 0, true);
       break;
     case 'heal':
       ctx.fillStyle = C.green;
       ctx.fillRect(-r * 0.18, -r * 0.62, r * 0.36, r * 1.24);
       ctx.fillRect(-r * 0.62, -r * 0.18, r * 1.24, r * 0.36);
       break;
-    case 'dna': drawNavIcon(ctx, 'mobs', 0, 0, s * 0.9, col); break;
+    case 'dna':
+      drawNavIcon(ctx, 'mobs', 0, 0, s * 0.9, col);
+      break;
     case 'freeze':
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3;
-        line(ctx, 0, 0, Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8, col, 2, 95 + i, 0);
+        line(ctx, 0, 0, Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8, col, s * 0.09, 95 + i, 0);
       }
-      circle(ctx, 0, 0, r * 0.18, col, 1.6, null, 94, 0);
+      circle(ctx, 0, 0, r * 0.18, col, s * 0.08, null, 94, 0);
       break;
     case 'bolt':
-      poly(ctx, [[r * 0.2, -r * 0.8], [-r * 0.45, r * 0.05], [0, r * 0.05], [-r * 0.2, r * 0.8], [r * 0.5, -r * 0.1], [r * 0.05, -r * 0.1]], col, 2.2, 101, 0, true);
+      poly(ctx, [[r * 0.2, -r * 0.8], [-r * 0.45, r * 0.05], [0, r * 0.05], [-r * 0.2, r * 0.8], [r * 0.5, -r * 0.1], [r * 0.05, -r * 0.1]], col, s * 0.09, 101, 0, true);
       break;
     case 'wave':
       for (let i = 0; i < 3; i++) {
@@ -2786,7 +3197,7 @@ function drawPowerIcon(ctx, id, x, y, s, color) {
       }
       break;
     case 'plane':
-      poly(ctx, [[-r * 0.8, r * 0.1], [r * 0.6, -r * 0.15], [r * 0.8, -r * 0.35], [r * 0.35, -r * 0.3], [-r * 0.15, -r * 0.65], [-r * 0.35, -r * 0.6], [-r * 0.15, -r * 0.15]], col, 2, 105, 0.1, true);
+      poly(ctx, [[-r * 0.8, r * 0.1], [r * 0.6, -r * 0.15], [r * 0.8, -r * 0.35], [r * 0.35, -r * 0.3], [-r * 0.15, -r * 0.65], [-r * 0.35, -r * 0.6], [-r * 0.15, -r * 0.15]], col, s * 0.085, 105, 0.1, true);
       break;
   }
   ctx.restore();
@@ -2796,228 +3207,568 @@ function drawPowerIcon(ctx, id, x, y, s, color) {
 },
 "src/render/widgets.js": function(__exports, __require) {
   'use strict';
-  const { COLORS: C, HEADER_H, W } = __require("src/core/data.js");
+  const { COLORS: C, HEADER_H, NAV_H, W } = __require("src/core/data.js");
+  const { TYPE } = __require("src/core/theme.js");
   const { fmt } = __require("src/core/save.js");
   const { clamp } = __require("src/core/math.js");
-  const { mixColor, roundRectPath, sketchRoundRect, line, poly, txt, brackets } = __require("src/render/primitives.js");
+  const { mixColor, roundRectPath, chamferPath, line, poly, txt, display, eyebrow, fillCircle, inkBox } = __require("src/render/primitives.js");
   const { iconGem, iconCoin, drawGear, drawNavIcon } = __require("src/render/icons.js");
-/* Shared UI chrome widgets integrated with UIContext hit regions. */
+/* Ink & Paper Zine component kit: paper header, labeled bottom navigation,
+   ink buttons with hard-offset press state, tinted cost buttons, toggles,
+   segmented tabs, progress bars, badges and pips. All widgets register
+   semantic hit regions on the UIContext so tests tap by ID, never pixels. */
 
 
 
 
 
 
-function panel(ctx, x, y, w, h, color, alpha, fill) {
-  if (fill) {
-    ctx.fillStyle = fill;
-    roundRectPath(ctx, x, y, w, h, 8);
-    ctx.fill();
-  }
-  brackets(ctx, x, y, w, h, color || C.blue, alpha == null ? 0.85 : alpha, 2.3);
+
+/* Section label + optional trailing rule. */
+function sectionLabel(ctx, text, x, y, opts = {}) {
+  eyebrow(ctx, text, x, y, opts.color || C.inkMuted, opts.align || 'left', opts.lineW);
 }
 
-function progressBar(ctx, x, y, w, h, ratio, color, bg) {
+/* Screen title in Bangers with a marker underline. */
+function screenTitle(ctx, text, x, y, opts = {}) {
+  const size = opts.size || TYPE.heading;
+  display(ctx, text, x, y, size, opts.color || C.ink, { align: opts.align || 'left', spacing: 1 });
+}
+
+/* Paper panel: surface fill + 2px ink border + optional hard offset shadow.
+   opts: { fill, border, lw, r, shadow, shape, dashed, seed, wobble } */
+function panel(ctx, x, y, w, h, opts = {}) {
+  const o = typeof opts === 'string' ? { border: opts } : (opts || {});
+  inkBox(ctx, x, y, w, h, {
+    fill: o.fill === undefined ? C.surface : o.fill,
+    border: o.border || C.border,
+    lw: o.lw == null ? 2 : o.lw,
+    r: o.r == null ? 12 : o.r,
+    shadow: o.shadow,
+    shape: o.shape,
+    dashed: o.dashed,
+    seed: o.seed,
+    wobble: o.wobble
+  });
+}
+
+/* Rounded progress bar with ink outline and optional diagonal hatch stripes. */
+function progressBar(ctx, x, y, w, h, ratio, color, bg, opts = {}) {
   const r = Math.min(w / 2, h / 2);
-  ctx.fillStyle = bg || '#E5EDF6';
+  const track = bg || C.surfaceAlt;
+  ctx.fillStyle = track;
   roundRectPath(ctx, x, y, w, h, r);
   ctx.fill();
-  const fillW = clamp(ratio, 0, 1) * w;
+  const rr = clamp(ratio, 0, 1);
+  const fillW = rr * w;
   if (fillW > 0.5) {
     ctx.save();
     roundRectPath(ctx, x, y, w, h, r);
     ctx.clip();
-    ctx.fillStyle = color;
+    ctx.fillStyle = color || C.brand;
     ctx.fillRect(x, y, fillW, h);
+    if (opts.hatch) {
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = '#FFFFFF';
+      const gap = Math.max(6, h * 1.1);
+      for (let sx = x - h; sx < x + fillW + h; sx += gap) {
+        ctx.beginPath();
+        ctx.moveTo(sx, y + h);
+        ctx.lineTo(sx + h * 0.6, y);
+        ctx.lineTo(sx + h * 0.6 + gap * 0.42, y);
+        ctx.lineTo(sx + gap * 0.42, y + h);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
     ctx.restore();
+  }
+  if (opts.outline !== false) {
+    ctx.strokeStyle = opts.outline || C.border;
+    ctx.lineWidth = opts.lw || 1.6;
+    roundRectPath(ctx, x, y, w, h, r);
+    ctx.stroke();
   }
 }
 
+/* Paper header: 56px surface strip, ink rule, Bangers title, currency pills, gear. */
 function drawHeader(ctx, ui, title, opts = {}) {
   const showBack = opts.back !== false;
+  const y = opts.y || 0;
+  const h = opts.h || HEADER_H;
   ui.pushLayer('chrome');
-  ctx.fillStyle = C.teal;
-  ctx.fillRect(0, 0, W, HEADER_H);
-  line(ctx, 0, HEADER_H, W, HEADER_H, C.tealDark, 2, 500, 0.2);
 
-  let tx = 12;
+  ctx.fillStyle = C.surface;
+  ctx.fillRect(0, y, W, h);
+  // Double ink rule: bold 2px + thin hairline below for the zine masthead feel
+  ctx.fillStyle = C.border;
+  ctx.fillRect(0, y + h - 2, W, 2);
+
+  let tx = 14;
   if (showBack) {
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 2.6;
+    const bx = 8, by = y + (h - 36) / 2;
+    inkBox(ctx, bx, by, 36, 36, { fill: C.surfaceAlt, border: C.border, lw: 2, r: 10, shadow: [2, 2, C.shadow] });
+    ctx.strokeStyle = C.ink;
+    ctx.lineWidth = 2.8;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(22, 15);
-    ctx.lineTo(13, 22);
-    ctx.lineTo(22, 29);
+    ctx.moveTo(bx + 22, by + 10);
+    ctx.lineTo(bx + 13, by + 18);
+    ctx.lineTo(bx + 22, by + 26);
     ctx.stroke();
-    ui.region('nav:back', 0, 0, 44, HEADER_H);
-    tx = 35;
+    ui.region('nav:back', 0, y, 50, h);
+    tx = 54;
   }
-  txt(ctx, title, tx, HEADER_H * 0.5 + 1, 15, '#FFFFFF', 'left', '700');
 
-  drawPill(ctx, 198, 22, 52, 'gem', fmt(opts.gems != null ? opts.gems : 0));
-  drawPill(ctx, 260, 22, 56, 'coin', fmt(opts.coins != null ? opts.coins : 0));
-  drawGear(ctx, 338, 22, 11, '#FFFFFF');
-  ui.region('nav:settings', 318, 0, 42, HEADER_H);
+  // Tappable currency pills (jump to Shop)
+  const gemW = 58, coinW = 64, pillH = 28;
+  const gearX = W - 26, gearY = y + h / 2;
+  const coinX = gearX - 30 - coinW;
+  const gemX = coinX - 6 - gemW;
+  const py = y + (h - pillH) / 2;
+
+  // Shrink the display title so it can never collide with the currency pills.
+  // display() adds ~1px letter-spacing per character, so include it in the measurement.
+  const maxTitleW = gemX - tx - 10;
+  let titleSize = 27;
+  const titleW = size => {
+    ctx.font = size + 'px "Bangers"';
+    return ctx.measureText(title).width + title.length * 1;
+  };
+  while (titleW(titleSize) > maxTitleW && titleSize > 15) titleSize -= 1;
+  display(ctx, title, tx, y + h / 2 + 1, titleSize, C.ink, { align: 'left', spacing: 1 });
+
+  const drawPill = (px, pw, kind, val) => {
+    inkBox(ctx, px, py, pw, pillH, {
+      fill: kind === 'gem' ? C.gemTint : C.goldTint,
+      border: C.border, lw: 2, r: 14, shadow: [2, 2, C.shadow]
+    });
+    if (kind === 'gem') iconGem(ctx, px + 14, py + pillH / 2, 8);
+    else iconCoin(ctx, px + 14, py + pillH / 2, 8);
+    txt(ctx, fmt(val), px + 25, py + pillH / 2 + 0.5, 12, kind === 'gem' ? C.gemInk : C.goldInk, 'left', '700');
+  };
+  drawPill(gemX, gemW, 'gem', opts.gems != null ? opts.gems : 0);
+  drawPill(coinX, coinW, 'coin', opts.coins != null ? opts.coins : 0);
+  ui.region('hud:gems', gemX, py - 2, gemW, pillH + 4);
+  ui.region('hud:coins', coinX, py - 2, coinW, pillH + 4);
+
+  // Gear button
+  inkBox(ctx, gearX - 17, gearY - 17, 34, 34, { fill: C.surfaceAlt, border: C.border, lw: 2, r: 10, shadow: [2, 2, C.shadow] });
+  drawGear(ctx, gearX, gearY, 10, C.ink);
+  ui.region('nav:settings', gearX - 22, y, 44, h);
   ui.popLayer();
 }
 
-function drawPill(ctx, cx, cy, w, type, val) {
-  ctx.fillStyle = '#25313F';
-  roundRectPath(ctx, cx - w / 2, cy - 11, w, 22, 11);
+/* Centered 4-segment strip (Day Paper / Ink Night, sub-tabs, etc.). */
+function segmented(ctx, ui, id, x, y, w, h, items, activeIdx, opts = {}) {
+  const n = items.length;
+  const gap = 4;
+  const sw = (w - gap * (n - 1)) / n;
+  for (let i = 0; i < n; i++) {
+    const sx = x + i * (sw + gap);
+    const active = i === activeIdx;
+    const pressed = ui.isPressed(id, sx, y) && ui.pressedRegion && ui.pressedRegion.data === (opts.data ? opts.data[i] : i);
+    const fill = active ? (opts.activeFill || C.brand) : C.surface;
+    inkBox(ctx, sx, y + (pressed ? 1 : 0), sw, h, {
+      fill, border: C.border, lw: active ? 2.2 : 1.8, r: opts.r == null ? 10 : opts.r,
+      shadow: active ? [2, 2, C.shadow] : null
+    });
+    txt(ctx, items[i], sx + sw / 2, y + h / 2 + 0.5, opts.size || 12, active ? (opts.activeColor || C.onBrand) : C.inkSoft, 'center', '700');
+    if (opts.data) ui.region(id, sx, y, sw, h, opts.data[i]);
+  }
+}
+
+/* Small pill badge with count or dot. */
+function badge(ctx, x, y, text, opts = {}) {
+  const fs = opts.size || 10;
+  const padX = opts.padX == null ? 5 : opts.padX;
+  ctx.font = '700 ' + fs + 'px "Space Grotesk", "Segoe UI", sans-serif';
+  const tw = ctx.measureText(String(text)).width;
+  const w = Math.max(opts.minW || 16, tw + padX * 2);
+  const h = opts.h || 16;
+  const bx = opts.align === 'center' ? x - w / 2 : (opts.align === 'right' ? x - w : x);
+  ctx.fillStyle = opts.bg || C.vermilion;
+  roundRectPath(ctx, bx, y - h / 2, w, h, h / 2);
   ctx.fill();
-  if (type === 'gem') iconGem(ctx, cx - w / 2 + 12, cy, 7.5);
-  else iconCoin(ctx, cx - w / 2 + 12, cy, 7.5);
-  txt(ctx, val, cx - w / 2 + 23, cy + 0.5, 12, '#FFFFFF', 'left', '700');
+  ctx.strokeStyle = opts.border || C.border;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  txt(ctx, String(text), bx + w / 2, y + 0.5, fs, opts.color || C.onVermilion, 'center', '700');
+  return w;
 }
 
-const NAV_IDS = ['shop', 'mobs', 'battle', 'cards', 'evolution'];
-
-function drawBottomNav(ctx, ui, active, notif, H) {
-  const y = H - 48, step = W / NAV_IDS.length;
-  ui.pushLayer('chrome');
-  ctx.fillStyle = C.teal;
-  ctx.fillRect(0, y, W, 48);
-  line(ctx, 0, y, W, y, C.tealDark, 2, 510, 0.2);
-
-  for (let i = 0; i < NAV_IDS.length; i++) {
-    const id = NAV_IDS[i];
-    const cx = step * (i + 0.5), cy = y + 24;
-    if (id === active) {
-      ctx.fillStyle = C.blue;
-      roundRectPath(ctx, cx - 23, y + 5, 46, 38, 6);
-      ctx.fill();
-    }
-    drawNavIcon(ctx, id, cx, cy, 26, '#FFFFFF');
-    if (notif && notif[id]) {
-      ctx.fillStyle = '#4CE05A';
-      ctx.beginPath();
-      ctx.arc(cx + 14, y + 10, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = C.teal;
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-    ui.region('nav:' + id, i * step, y, step, 48);
-  }
-  ui.popLayer();
-}
-
-function blueButton(ctx, ui, id, x, y, w, h, label, opts = {}) {
+/* Pill-shaped ink button.
+   opts: { fill, color, border, size, shadow, disabled, active, r, icon, shape } */
+function inkButton(ctx, ui, id, x, y, w, h, label, opts = {}) {
   const disabled = !!opts.disabled;
   const pressed = !disabled && ui.isPressed(id, x, y);
-  let fill = opts.fill || C.equipBlue;
-  if (pressed) fill = mixColor(fill, '#000000', 0.14);
-  const by = pressed ? y + 1 : y;
-
-  ctx.fillStyle = fill;
-  roundRectPath(ctx, x, by, w, h, opts.radius == null ? 6 : opts.radius);
-  ctx.fill();
-  sketchRoundRect(ctx, x, by, w, h, opts.radius == null ? 6 : opts.radius, opts.border || C.blueDark, 1.6, null, Math.round(x * 3 + y), 0.35);
-  txt(ctx, label, x + w / 2, by + h / 2 + 0.5, opts.size || 13, opts.color || '#FFFFFF', 'center', '700');
-
+  const fill = disabled ? C.surfaceAlt : (opts.fill || C.brand);
+  const color = disabled ? C.inkMuted : (opts.color || C.onBrand);
+  const border = opts.border || C.border;
+  const r = opts.r == null ? 12 : opts.r;
+  const shape = opts.shape || 'round';
+  const sh = opts.shadow === false ? null : (opts.shadow || [0, 3, C.shadow]);
+  const by = pressed ? y + 2 : y;
+  const bh = pressed ? h - 2 : h;
+  if (sh && !pressed) {
+    ctx.fillStyle = sh[2] || C.shadow;
+    if (shape === 'chamfer') chamferPath(ctx, x + sh[0], y + sh[1], w, h, r);
+    else roundRectPath(ctx, x + sh[0], y + sh[1], w, h, r);
+    ctx.fill();
+  }
+  let fillC = fill;
+  if (pressed) fillC = mixColor(fill, C.ink, 0.12);
+  inkBox(ctx, x, by, w, bh, { fill: fillC, border, lw: opts.lw || 2, r, shape, shadow: null });
+  const fs = opts.size || TYPE.button;
+  if (opts.icon) {
+    ctx.font = '700 ' + fs + 'px "Space Grotesk", "Segoe UI", sans-serif';
+    const tw = ctx.measureText(String(label)).width;
+    const total = 18 + 5 + tw;
+    const sx = x + (w - total) / 2;
+    opts.icon(ctx, sx + 8, by + bh / 2, 14, color);
+    txt(ctx, label, sx + 23, by + bh / 2 + 0.5, fs, color, 'left', '700');
+  } else {
+    txt(ctx, label, x + w / 2, by + bh / 2 + 0.5, fs, color, 'center', '700');
+  }
   if (!disabled) return ui.region(id, x, y, w, h, opts.data);
   return null;
 }
 
+/* Back-compat alias used by screens. */
+function blueButton(ctx, ui, id, x, y, w, h, label, opts = {}) {
+  return inkButton(ctx, ui, id, x, y, w, h, label, opts);
+}
+
+/* Currency cost button with tinted, AA-readable states:
+   - affordable: tinted paper with ink text + colored border (never gray-on-gray)
+   - unaffordable: vermilion tint + vermilion ink
+   - maxed/disabled: surfaceAlt + inkMuted
+   opts: { currency:'coin'|'gem', cost, affordable, maxed, disabled, label, size, data, fill, border, color } */
 function costButton(ctx, ui, id, x, y, w, h, opts = {}) {
   const maxed = !!opts.maxed;
   const currency = opts.currency || 'coin';
   const affordable = opts.affordable !== false;
-  const disabled = !!opts.disabled;
+  const disabled = !!opts.disabled || maxed;
   const pressed = !disabled && ui.isPressed(id, x, y);
+  const r = opts.r == null ? 10 : opts.r;
 
-  let fill = opts.fill || (maxed ? C.grey : (currency === 'gem' ? C.purple : (affordable ? C.equipBlue : '#8A96A6')));
-  if (disabled && !maxed) fill = '#9AA6B4';
-  if (pressed) fill = mixColor(fill, '#000000', 0.14);
-  const by = pressed ? y + 1 : y;
-
-  ctx.fillStyle = fill;
-  roundRectPath(ctx, x, by, w, h, 6);
-  ctx.fill();
-  sketchRoundRect(ctx, x, by, w, h, 6, opts.border || (currency === 'gem' ? C.purpleDark : C.blueDark), 1.6, null, Math.round(x + y), 0.35);
-
-  if (maxed || opts.label) {
-    txt(ctx, maxed ? 'MAX' : opts.label, x + w / 2, by + h / 2 + 0.5, opts.size || 13, '#FFFFFF', 'center', '700');
+  let fill, color, border;
+  if (opts.fill) {
+    fill = disabled ? C.surfaceAlt : opts.fill;
+    color = opts.color || C.onBrand;
+    border = opts.border || C.border;
+  } else if (maxed || (disabled && !opts.label)) {
+    fill = C.surfaceAlt; color = C.inkMuted; border = C.line;
+  } else if (opts.label) {
+    fill = opts.disabled ? C.surfaceAlt : (currency === 'gem' ? C.gemTint : C.brandTint);
+    color = opts.disabled ? C.inkMuted : (currency === 'gem' ? C.gemInk : C.brandInk);
+    border = opts.disabled ? C.line : (currency === 'gem' ? C.gem : C.brand);
+  } else if (currency === 'gem') {
+    fill = affordable ? C.gemTint : C.vermilionTint;
+    color = affordable ? C.gemInk : C.vermilionInk;
+    border = affordable ? C.gem : C.vermilion;
   } else {
-    const label = fmt(opts.cost);
-    const fs = opts.size || 14;
-    const iconR = Math.min(9, h * 0.3);
-    const textW = String(label).length * fs * 0.58;
-    const totalW = iconR * 2 + 5 + textW;
-    const sx = x + (w - totalW) / 2;
-    const cy = by + h / 2;
-    if (currency === 'gem') iconGem(ctx, sx + iconR, cy, iconR);
-    else iconCoin(ctx, sx + iconR, cy, iconR);
-    txt(ctx, label, sx + iconR * 2 + 5, cy + 0.5, fs, opts.color || '#FFFFFF', 'left', '700');
+    fill = affordable ? C.goldTint : C.vermilionTint;
+    color = affordable ? C.goldInk : C.vermilionInk;
+    border = affordable ? C.goldDark : C.vermilion;
   }
 
-  if (!disabled && !maxed) return ui.region(id, x, y, w, h, opts.data);
+  const sh = opts.shadow === false ? null : [0, 2.5, C.shadow];
+  const by = pressed ? y + 1.5 : y;
+  const bh = pressed ? h - 1.5 : h;
+  if (sh && !pressed) {
+    ctx.fillStyle = C.shadow;
+    roundRectPath(ctx, x, y + sh[1], w, h, r);
+    ctx.fill();
+  }
+  inkBox(ctx, x, by, w, bh, { fill: pressed ? mixColor(fill, C.ink, 0.08) : fill, border, lw: 2, r, shadow: null });
+
+  if (maxed || opts.label) {
+    txt(ctx, maxed ? 'MAX' : opts.label, x + w / 2, by + bh / 2 + 0.5, opts.size || 12, color, 'center', '700');
+  } else {
+    const label = fmt(opts.cost);
+    const fs = opts.size || 13;
+    const iconR = Math.min(8.5, h * 0.3);
+    ctx.font = '700 ' + fs + 'px "Space Grotesk", "Segoe UI", sans-serif';
+    const textW = ctx.measureText(String(label)).width;
+    const totalW = iconR * 2 + 5 + textW;
+    const sx = x + (w - totalW) / 2;
+    const cy = by + bh / 2;
+    if (currency === 'gem') iconGem(ctx, sx + iconR, cy, iconR);
+    else iconCoin(ctx, sx + iconR, cy, iconR);
+    txt(ctx, label, sx + iconR * 2 + 5, cy + 0.5, fs, color, 'left', '700');
+  }
+  if (!disabled) return ui.region(id, x, y, w, h, opts.data);
   return null;
 }
 
+/* Toggle switch (44x24 track, 18px knob). */
+function toggleSwitch(ctx, ui, id, x, y, on, opts = {}) {
+  const w = opts.w || 44, h = opts.h || 24;
+  const pressed = ui.isPressed(id, x, y);
+  const fill = on ? (opts.onColor || C.brand) : C.surfaceAlt;
+  inkBox(ctx, x, y + (pressed ? 1 : 0), w, h, { fill, border: C.border, lw: 2, r: h / 2, shadow: [0, 2, C.shadow] });
+  const kx = on ? x + w - h / 2 : x + h / 2;
+  const ky = y + h / 2 + (pressed ? 1 : 0);
+  fillCircle(ctx, kx, ky, h / 2 - 4, on ? C.onBrand : C.inkMuted);
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(kx, ky, h / 2 - 4, 0, Math.PI * 2);
+  ctx.stroke();
+  return ui.region(id, x, y, w, h, opts.data);
+}
+
+/* Level pips (filled/empty) — used for base upgrade levels and card levels. */
+function pips(ctx, x, y, total, filled, opts = {}) {
+  const gap = opts.gap || 3;
+  const s = opts.size || 4;
+  for (let i = 0; i < total; i++) {
+    ctx.fillStyle = i < filled ? (opts.color || C.brand) : (opts.bg || C.surfaceAlt);
+    roundRectPath(ctx, x + i * (s + gap), y, s, opts.h || s, s / 2);
+    ctx.fill();
+  }
+}
+
+/* Circular icon button (44px min target). */
+function circleButton(ctx, ui, id, cx, cy, r, iconFn, opts = {}) {
+  const pressed = ui.isPressed(id, cx - r, cy - r);
+  const by = cy + (pressed ? 1 : 0);
+  fillCircle(ctx, cx, cy + 2.5, r, C.shadow);
+  fillCircle(ctx, cx, by, r, opts.fill || C.surface);
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, by, r, 0, Math.PI * 2);
+  ctx.stroke();
+  if (iconFn) iconFn(ctx, cx, by, r * 1.15, opts.color || C.ink);
+  if (!opts.disabled) return ui.region(id, cx - r, cy - r, r * 2, r * 2, opts.data);
+  return null;
+}
+
+const NAV_TABS = [
+  { id: 'mobs', label: 'Units' },
+  { id: 'cards', label: 'Cards' },
+  { id: 'battle', label: 'Battle' },
+  { id: 'evolution', label: 'Evolve' },
+  { id: 'shop', label: 'Shop' }
+];
+
+/* Labeled 5-tab bottom bar: 64px, paper surface, ink rule on top.
+   Active tab = ink icon + Bangers label + cobalt underline; center Battle is a raised sticker. */
+function drawBottomNav(ctx, ui, active, notif, H, opts = {}) {
+  const y = H - NAV_H;
+  const step = W / NAV_TABS.length;
+  ui.pushLayer('chrome');
+
+  // Paper bar
+  ctx.fillStyle = C.surface;
+  ctx.fillRect(0, y, W, NAV_H);
+  ctx.fillStyle = C.border;
+  ctx.fillRect(0, y, W, 2);
+
+  // Regular tabs first (center slot left empty; the raised sticker draws last)
+  for (let i = 0; i < NAV_TABS.length; i++) {
+    const tab = NAV_TABS[i];
+    const id = tab.id;
+    if (id === 'battle') continue;
+    const cx = step * (i + 0.5);
+    const isActive = id === active;
+    const pressed = ui.isPressed('nav:' + id, i * step, y);
+    const iconY = y + (pressed ? 20 : 19);
+    const labelY = y + 50;
+
+    if (isActive) {
+      // Notebook "divider tab" indicator: thick marker underline
+      ctx.fillStyle = C.brand;
+      roundRectPath(ctx, cx - 20, y + 4, 40, 4, 2);
+      ctx.fill();
+    }
+    drawNavIcon(ctx, id, cx, iconY, 22, isActive ? C.brand : C.inkSoft);
+    txt(ctx, tab.label, cx, labelY, isActive ? 11.5 : 11, isActive ? C.ink : C.inkSoft, 'center', isActive ? '700' : '600');
+
+    // Numeric claim badge (never a mystery dot)
+    const n = notif && notif[id];
+    if (n) {
+      const bx = cx + 13, by = y + 14;
+      if (typeof n === 'number' && n > 1) badge(ctx, bx - 8, by, n > 9 ? '9+' : String(n), { bg: C.vermilion, color: C.onVermilion, size: 9, h: 15, minW: 15, padX: 4 });
+      else badge(ctx, bx, by, '', { bg: C.vermilion, color: C.onVermilion, size: 9, h: 12, minW: 12, padX: 0 });
+    }
+    ui.region('nav:' + id, i * step, y, step, NAV_H);
+  }
+
+  // Raised center Battle button: a 40px disc that lives ENTIRELY inside the
+  // 64px bar (no protrusion into the content area, so it never covers rows).
+  {
+    const ci = 2;
+    const cx = step * (ci + 0.5);
+    const isActive = active === 'battle';
+    const pressed = ui.isPressed('nav:battle', ci * step, y);
+    const r = 19;
+    const cy = y + 25 + (pressed ? 1 : 0);
+    fillCircle(ctx, cx, cy + 3, r, C.shadow);
+    fillCircle(ctx, cx, cy, r, isActive ? C.vermilion : C.brand);
+    ctx.strokeStyle = C.border;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    drawNavIcon(ctx, 'battle', cx, cy, 19, C.onBrand);
+    display(ctx, 'Battle', cx, y + 57, 14, isActive ? C.vermilionInk : C.ink, { align: 'center', spacing: 0.6 });
+    const n = notif && notif.battle;
+    if (n) badge(ctx, cx + 14, cy - 13, '', { bg: C.vermilion, color: C.onVermilion, size: 9, h: 12, minW: 12, padX: 0 });
+    ui.region('nav:battle', ci * step, y, step, NAV_H);
+  }
+  ui.popLayer();
+}
+
+/* Era banner / paper bookmark tag used by headers of sections. */
+function tag(ctx, x, y, text, opts = {}) {
+  const fs = opts.size || 10;
+  ctx.font = '700 ' + fs + 'px "Space Grotesk", "Segoe UI", sans-serif';
+  const tw = ctx.measureText(String(text)).width;
+  const w = tw + 14, h = fs + 8;
+  const tx = opts.align === 'right' ? x - w : x;
+  inkBox(ctx, tx, y, w, h, { fill: opts.fill || C.surfaceAlt, border: opts.border || C.border, lw: 1.6, r: 6 });
+  txt(ctx, String(text), tx + w / 2, y + h / 2 + 0.5, fs, opts.color || C.ink, 'center', '700');
+  return w;
+}
+
+/* Kept for compatibility: in-battle base building drawing. */
 function drawBase(ctx, x, groundY, side, hpRatio, era) {
-  const col = side === 'left' ? C.blue : (era === 1 ? '#8F44C8' : C.green);
+  const col = side === 'left' ? C.brand : (era === 1 ? '#8F44C8' : C.green);
   ctx.save();
   ctx.translate(x, groundY);
   const w = 48, h = 52;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (era <= 1) {
-    poly(ctx, [[-w / 2, 0], [-w / 2, -h * 0.55], [0, -h], [w / 2, -h * 0.55], [w / 2, 0]], col, 2.3, side === 'left' ? 401 : 402, 0.5, true);
-    poly(ctx, [[-10, 0], [-10, -20], [0, -28], [10, -20], [10, 0]], col, 1.8, 403, 0.4, true);
+    poly(ctx, [[-w / 2, 0], [-w / 2, -h * 0.55], [0, -h], [w / 2, -h * 0.55], [w / 2, 0]], col, 2.4, side === 'left' ? 401 : 402, 0.4, true);
+    poly(ctx, [[-10, 0], [-10, -20], [0, -28], [10, -20], [10, 0]], col, 1.8, 403, 0.3, true);
   } else {
     ctx.strokeStyle = col;
-    ctx.lineWidth = 2.3;
+    ctx.lineWidth = 2.4;
     ctx.strokeRect(-w / 2, -h * 0.8, w, h * 0.8);
     for (let i = 0; i < 3; i++) ctx.strokeRect(-w / 2 + i * 17, -h, 13, h * 0.24);
-    ctx.fillStyle = '#DCE6F4';
+    ctx.fillStyle = C.surfaceAlt;
     ctx.fillRect(-8, -20, 16, 20);
     ctx.strokeRect(-8, -20, 16, 20);
   }
-  // Flag on pole
-  line(ctx, 0, -h, 0, -h - 22, col, 2, 410, 0.2);
+  line(ctx, 0, -h, 0, -h - 22, col, 2.2, 410, 0.2);
   const dir = side === 'left' ? 1 : -1;
-  poly(ctx, [[0, -h - 22], [dir * 20, -h - 17], [0, -h - 11]], col, 2, 411, 0.2, true);
+  poly(ctx, [[0, -h - 22], [dir * 20, -h - 17], [0, -h - 11]], col, 2.2, 411, 0.15, true);
   ctx.restore();
 
-  // Base HP bar with border
+  // Base HP bar with ink border
   const bw = 54;
-  ctx.fillStyle = '#E7EDF5';
-  ctx.fillRect(x - bw / 2, groundY - 92, bw, 6);
-  ctx.fillStyle = side === 'left' ? C.blue : C.red;
-  ctx.fillRect(x - bw / 2, groundY - 92, bw * clamp(hpRatio, 0, 1), 6);
-  ctx.strokeStyle = C.pencilDark;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x - bw / 2, groundY - 92, bw, 6);
-}
-
-function gemUpgradeButton(ctx, ui, id, x, y, w, h, amount, disabled) {
-  ctx.fillStyle = disabled ? C.grey : C.purple;
-  roundRectPath(ctx, x, y, w, h, 5);
+  ctx.fillStyle = C.hpTrack;
+  roundRectPath(ctx, x - bw / 2, groundY - 94, bw, 7, 3.5);
   ctx.fill();
-  sketchRoundRect(ctx, x, y, w, h, 5, disabled ? C.pencilDark : C.purpleDark, 1.8, null, Math.round(x + y), 0.4);
-  line(ctx, x + 14, y + h - 8, x + 14, y + 9, disabled ? '#DCE3EC' : '#42E04A', 3, 601, 0.2);
-  line(ctx, x + 9, y + 14, x + 14, y + 9, disabled ? '#DCE3EC' : '#42E04A', 2.6, 602, 0);
-  line(ctx, x + 19, y + 14, x + 14, y + 9, disabled ? '#DCE3EC' : '#42E04A', 2.6, 603, 0);
-  iconGem(ctx, x + 37, y + h / 2, 7.5);
-  txt(ctx, fmt(amount), x + 47, y + h / 2 + 0.5, 12, '#FFFFFF', 'left', '700');
-  if (!disabled) return ui.region(id, x, y, w, h);
-  return null;
+  ctx.fillStyle = side === 'left' ? C.brand : C.vermilion;
+  const fw = Math.max(0, bw * clamp(hpRatio, 0, 1));
+  if (fw > 0.5) {
+    roundRectPath(ctx, x - bw / 2, groundY - 94, fw, 7, 3.5);
+    ctx.fill();
+  }
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 1.4;
+  roundRectPath(ctx, x - bw / 2, groundY - 94, bw, 7, 3.5);
+  ctx.stroke();
 }
 
-  Object.assign(__exports, { panel, progressBar, drawHeader, drawPill, drawBottomNav, blueButton, costButton, drawBase, gemUpgradeButton });
+/* Gem-cost button with gem icon (back-compat signature). */
+function gemUpgradeButton(ctx, ui, id, x, y, w, h, amount, disabled) {
+  return costButton(ctx, ui, id, x, y, w, h, {
+    currency: 'gem', cost: amount, affordable: !disabled, disabled: !!disabled
+  });
+}
+
+  Object.assign(__exports, { sectionLabel, screenTitle, panel, progressBar, drawHeader, segmented, badge, inkButton, blueButton, costButton, toggleSwitch, pips, circleButton, drawBottomNav, tag, drawBase, gemUpgradeButton });
+},
+"src/screens/common.js": function(__exports, __require) {
+  'use strict';
+  const { W, HEADER_H, NAV_H, ERAS, BASE_UPGRADES, DAILY_DEFS } = __require("src/core/data.js");
+  const { clamp } = __require("src/core/math.js");
+  const { upgradeCost, evolveCost, todayKey } = __require("src/core/save.js");
+  const { drawBottomNav } = __require("src/render/widgets.js");
+/* Shared menu screen helpers: scroll clipping, notification badges, navigation mapping. */
+
+
+
+
+
+const SCROLL_SCREENS = new Set(['shop', 'daily', 'mobs', 'cards', 'levels', 'settings']);
+
+function navActiveFor(screen, subTab) {
+  if (screen === 'shop' || screen === 'daily') return 'shop';
+  if (screen === 'cards') return 'cards';
+  if (screen === 'mobs') return subTab === 'evolution' ? 'evolution' : 'mobs';
+  return 'battle';
+}
+
+function notifDots(s) {
+  let canClaimTask = false;
+  for (const d of DAILY_DEFS) {
+    if (!s.dailyClaimed[d.id] && (s.daily[d.id] || 0) >= d.goal) { canClaimTask = true; break; }
+  }
+  let canUpgradeBase = false;
+  for (const u of BASE_UPGRADES) {
+    if ((s.base[u.id] || 0) < u.max && s.coins >= upgradeCost(u.id, s)) { canUpgradeBase = true; break; }
+  }
+  let canUpgradeCard = false;
+  for (const k in s.cards) {
+    const c = s.cards[k];
+    if (c && c.owned && c.level < 20 && c.level * 20 <= s.gems) { canUpgradeCard = true; break; }
+  }
+  // Counts where useful (daily tasks ready), boolean otherwise; 0/false = no badge.
+  let claimCount = 0;
+  for (const d of DAILY_DEFS) {
+    if (!s.dailyClaimed[d.id] && (s.daily[d.id] || 0) >= d.goal) claimCount++;
+  }
+  return {
+    shop: claimCount > 0 ? claimCount : (s.dailyGiftDay !== todayKey()),
+    mobs: canUpgradeBase,
+    cards: canUpgradeCard,
+    evolution: s.era < ERAS.length - 1 && s.coins >= evolveCost(s)
+  };
+}
+
+/* Clips drawing AND hit testing to the visible scroll window. Returns Y offset `sy`.
+   opts.bottom overrides the lower clip bound (used by screens with a sticky CTA). */
+function beginScroll(ctx, app, contentHeight, scrollTop = HEADER_H, opts = {}) {
+  const bot = opts.bottom != null ? opts.bottom : app.layout.h - NAV_H;
+  app.maxScroll = Math.max(0, contentHeight - (bot - scrollTop));
+  app.scrollY = clamp(app.scrollY, 0, app.maxScroll);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, scrollTop, W, bot - scrollTop);
+  ctx.clip();
+  app.ui.pushClip(0, scrollTop, W, bot - scrollTop);
+  return -app.scrollY;
+}
+
+function endScroll(ctx, app) {
+  app.ui.popClip();
+  ctx.restore();
+}
+
+function drawScreenFooter(ctx, app) {
+  drawBottomNav(ctx, app.ui, navActiveFor(app.screen, app.subTab), notifDots(app.save), app.layout.h);
+}
+
+  Object.assign(__exports, { navActiveFor, notifDots, beginScroll, endScroll, drawScreenFooter, SCROLL_SCREENS });
 },
 "src/battle/hud.js": function(__exports, __require) {
   'use strict';
-  const { COLORS: C, W, HEADER_H, DOCK_H, WORLD_W, LEFT_BASE_X, RIGHT_BASE_X, UNIT_BY_ID, POWERS } = __require("src/core/data.js");
+  const { COLORS: C, W, HEADER_H, NAV_H, DOCK_H, WORLD_W, LEFT_BASE_X, RIGHT_BASE_X, UNIT_BY_ID, POWERS } = __require("src/core/data.js");
+  const { TYPE } = __require("src/core/theme.js");
   const { clamp, easeOutCubic } = __require("src/core/math.js");
-  const { roundRectPath, sketchRoundRect, txt, line, ring, fillCircle } = __require("src/render/primitives.js");
+  const { roundRectPath, chamferPath, txt, display, line, ring, fillCircle, inkBox, sticker } = __require("src/render/primitives.js");
   const { iconMeat, iconCoin, drawCardIcon, drawPowerIcon } = __require("src/render/icons.js");
   const { drawStickman } = __require("src/render/stickman.js");
-  const { blueButton, progressBar } = __require("src/render/widgets.js");
-/* Battle HUD layout and rendering.
+  const { blueButton, progressBar, tag } = __require("src/render/widgets.js");
+/* Battle HUD layout and rendering (Ink & Paper Zine).
    INVARIANT: every summon card and every HUD button is drawn ENTIRELY below
    `layout.dockY`, which itself is strictly below the ground line `layout.groundY`.
    Cards can therefore never overlap or hide stickmen on the battlefield. */
@@ -3028,111 +3779,112 @@ function gemUpgradeButton(ctx, ui, id, x, y, w, h, amount, disabled) {
 
 
 
+
+/* `H` is the height of the play area ABOVE the 64px bottom navigation bar. */
 function battleLayout(H) {
-  const dockY = H - DOCK_H;
+  const playH = H - NAV_H;
+  const dockY = playH - DOCK_H;
   return {
+    playH,
     dockY,
     dockH: DOCK_H,
-    groundY: dockY - 30, // 30px clear strip below ground before HUD begins
+    groundY: dockY - 26, // clear strip below ground before the dock begins
     headerH: HEADER_H
   };
 }
 
 function drawBattleTopChrome(ctx, ui, sim, save, camLeft) {
-  // Small stage chip (top-right, below header or beside coin box)
-  const y = HEADER_H + 7;
-  // Coin collected badge
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  roundRectPath(ctx, 10, y, 98, 23, 6);
-  ctx.fill();
-  iconCoin(ctx, 23, y + 11.5, 7);
-  txt(ctx, 'Coins +' + sim.coinCollected, 34, y + 12, 10, C.goldDark, 'left', '700');
+  const y = HEADER_H + 8;
 
-  // Stage badge -> levels screen
-  blueButton(ctx, ui, 'hud:stage', W - 90, y, 80, 23, 'STAGE ' + sim.stage, {
-    size: 10, fill: '#E8F0FF', border: C.blue, color: C.blue
-  });
+  // Coins collected chip (left)
+  inkBox(ctx, 8, y, 96, 26, { fill: C.surface, border: C.border, lw: 2, r: 13, shadow: [2, 2, C.shadow] });
+  iconCoin(ctx, 22, y + 13, 7.5);
+  txt(ctx, '+' + sim.coinCollected, 33, y + 13.5, 11.5, C.goldInk, 'left', '700');
 
-  drawMinimap(ctx, ui, sim, camLeft, y + 5);
+  // Stage chip (right) -> levels screen
+  inkBox(ctx, W - 88, y, 80, 26, { fill: C.brandTint, border: C.brand, lw: 2, r: 13, shadow: [2, 2, C.shadow] });
+  display(ctx, 'STAGE ' + sim.stage, W - 48, y + 14, 14, C.brandInk, { align: 'center', spacing: 0.6 });
+  ui.region('hud:stage', W - 92, y - 3, 90, 32);
+
+  // Minimap strip between the chips
+  drawMinimap(ctx, ui, sim, camLeft, y + 13);
 
   // Boss health bar when a boss is on the field
   let boss = null;
   for (const e of sim.enemies) if (e.boss && !e.dead) { boss = e; break; }
   if (boss) {
-    const bw = 168, bx = (W - bw) / 2, by = y + 28;
-    ctx.fillStyle = 'rgba(255,255,255,0.88)';
-    roundRectPath(ctx, bx - 4, by - 3, bw + 8, 18, 5);
-    ctx.fill();
-    progressBar(ctx, bx, by, bw, 8, boss.hp / boss.maxHp, C.red, '#F3D6D2');
-    txt(ctx, 'BOSS  ' + Math.max(0, Math.ceil(boss.hp)), W / 2, by + 11, 8, C.red, 'center', '700');
+    const bw = 184, bx = (W - bw) / 2, by = y + 32;
+    inkBox(ctx, bx - 8, by - 5, bw + 16, 24, { fill: C.surface, border: C.border, lw: 2, r: 12, shadow: [2, 2, C.shadow] });
+    progressBar(ctx, bx, by, bw, 8, boss.hp / boss.maxHp, C.vermilion, C.vermilionTint, { lw: 1.4 });
+    display(ctx, 'BOSS ' + Math.max(0, Math.ceil(boss.hp)), W / 2, by + 16, 11, C.vermilionInk, { align: 'center', spacing: 0.6 });
   }
 }
 
 function drawMinimap(ctx, ui, sim, camLeft, cy) {
-  const mx = 118, mw = 140, mh = 10;
-  const my = cy - 4;
-  ctx.fillStyle = 'rgba(38,48,61,0.18)';
-  roundRectPath(ctx, mx, my, mw, mh, 5);
-  ctx.fill();
+  const mx = 112, mw = 130, mh = 12;
+  const my = cy - mh / 2;
+  inkBox(ctx, mx - 4, my - 4, mw + 8, mh + 8, { fill: C.surfaceAlt, border: C.border, lw: 2, r: 9 });
 
   const toMini = x => mx + clamp(x / WORLD_W, 0, 1) * mw;
   // bases
-  ctx.fillStyle = C.blue;
-  ctx.fillRect(toMini(LEFT_BASE_X) - 2.5, my - 2, 5, mh + 4);
-  ctx.fillStyle = C.red;
-  ctx.fillRect(toMini(RIGHT_BASE_X) - 2.5, my - 2, 5, mh + 4);
+  ctx.fillStyle = C.brand;
+  ctx.fillRect(toMini(LEFT_BASE_X) - 2, my - 2, 4, mh + 4);
+  ctx.fillStyle = C.vermilion;
+  ctx.fillRect(toMini(RIGHT_BASE_X) - 2, my - 2, 4, mh + 4);
 
   for (const u of sim.allies) {
     if (u.dead) continue;
-    fillCircle(ctx, toMini(u.x), my + mh / 2, 1.8, C.blue);
+    fillCircle(ctx, toMini(u.x), my + mh / 2, 2, C.brand);
   }
   for (const e of sim.enemies) {
     if (e.dead) continue;
-    fillCircle(ctx, toMini(e.x), my + mh / 2, e.boss ? 3 : 1.8, e.boss ? '#8E1B1B' : '#E94532');
+    fillCircle(ctx, toMini(e.x), my + mh / 2, e.boss ? 3.2 : 2, e.boss ? C.vermilionInk : C.vermilion);
   }
 
   // camera viewport bracket
   const vx0 = toMini(camLeft), vx1 = toMini(camLeft + sim.viewW);
-  ctx.strokeStyle = '#FFFFFF';
-  ctx.lineWidth = 1.4;
-  ctx.strokeRect(vx0, my - 1, Math.max(4, vx1 - vx0), mh + 2);
+  ctx.strokeStyle = C.ink;
+  ctx.lineWidth = 1.8;
+  roundRectPath(ctx, vx0, my - 1, Math.max(5, vx1 - vx0), mh + 2, 2);
+  ctx.stroke();
 
-  ui.region('hud:minimap', mx - 6, my - 8, mw + 12, mh + 16, { mx, mw });
+  ui.region('hud:minimap', mx - 8, my - 10, mw + 16, mh + 20, { mx, mw });
 }
 
 function drawBattleDock(ctx, ui, sim, dockY, H, time) {
-  const cardY = dockY + 34;
+  const cardY = dockY + 38;
   const cardH = 86;
+  const dockBottom = dockY + DOCK_H;
 
-  // Opaque bottom dock — nothing from the battlefield can draw over cards
-  ctx.fillStyle = C.teal;
-  ctx.fillRect(0, dockY, W, H - dockY);
-  ctx.fillStyle = C.tealDark;
-  ctx.fillRect(0, dockY, W, 2);
+  // Opaque paper dock — nothing from the battlefield can draw over cards
+  ctx.fillStyle = C.surfaceAlt;
+  ctx.fillRect(0, dockY, W, dockBottom - dockY);
+  ctx.fillStyle = C.border;
+  ctx.fillRect(0, dockY, W, 2.4);
 
   // Resource strip above cards (still inside dock)
-  const sy = dockY + 15;
-  iconMeat(ctx, 20, sy, 8);
-  txt(ctx, Math.floor(sim.meat) + '/' + sim.maxMeat, 31, sy, 11, '#FFFFFF', 'left', '700');
-  progressBar(ctx, 74, sy - 5, 72, 10, sim.meat / sim.maxMeat, C.gold, C.tealDeep);
-  txt(ctx, '+' + sim.meatRate.toFixed(1) + '/s', 150, sy, 8, '#C7F2F2', 'left', '700');
+  const sy = dockY + 19;
+  iconMeat(ctx, 22, sy, 8.5);
+  txt(ctx, Math.floor(sim.meat) + '/' + sim.maxMeat, 34, sy, 12, C.ink, 'left', '700');
+  progressBar(ctx, 86, sy - 6, 74, 12, sim.meat / sim.maxMeat, C.gold, C.surface, { lw: 1.8, hatch: true });
+  txt(ctx, '+' + sim.meatRate.toFixed(1) + '/s', 166, sy, 10, C.goldInk, 'left', '700');
 
   const alive = sim.countAlive(sim.allies);
   const atCap = alive >= sim.armyCap;
-  drawCardIcon(ctx, 'army', 222, sy, 15, atCap ? '#FFB4A8' : '#C7F2F2');
-  txt(ctx, alive + '/' + sim.armyCap, 234, sy, 10, atCap ? '#FFD2C9' : '#FFFFFF', 'left', '700');
-  txt(ctx, 'WAVE ' + Math.max(1, sim.wave), W - 10, sy, 9, '#C7F2F2', 'right', '700');
+  drawCardIcon(ctx, 'army', 212, sy, 16, atCap ? C.vermilion : C.inkSoft);
+  txt(ctx, alive + '/' + sim.armyCap, 223, sy, 11.5, atCap ? C.vermilionInk : C.ink, 'left', '700');
+  tag(ctx, W - 8, sy - 10, 'WAVE ' + Math.max(1, sim.wave), { align: 'right', fill: C.surface, size: 10 });
 
-  // Left utility buttons
-  blueButton(ctx, ui, 'hud:menu', 8, cardY, 48, 40, 'MENU', {
-    size: 9, fill: '#0A6466', border: '#084F51'
+  // Left utility buttons (stacked, 44px+ tall touch targets)
+  blueButton(ctx, ui, 'hud:menu', 8, cardY, 46, 40, 'MENU', {
+    size: 10, fill: C.surface, color: C.ink, border: C.border, shadow: [0, 2.5, C.shadow]
   });
-  blueButton(ctx, ui, 'hud:levels', 8, cardY + 46, 48, 40, 'LEVELS', {
-    size: 8, fill: '#E8F0FF', border: C.blue, color: C.blue
+  blueButton(ctx, ui, 'hud:levels', 8, cardY + 46, 46, 40, 'MAP', {
+    size: 10, fill: C.brandTint, color: C.brandInk, border: C.brand, shadow: [0, 2.5, C.shadow]
   });
 
-  // Three summon cards — 100% inside the dock
-  const cardW = 72, stepX = 80, startX = 64;
+  // Three summon cards — 100% inside the dock. Sticker cards with cost ribbon on top.
+  const cardW = 72, stepX = 79, startX = 62;
   for (let i = 0; i < 3; i++) {
     const def = UNIT_BY_ID[sim.deck[i]];
     const x = startX + i * stepX;
@@ -3149,23 +3901,30 @@ function drawBattleDock(ctx, ui, sim, dockY, H, time) {
       ctx.translate(-(x + cardW / 2), -(cardY + cardH / 2));
     }
 
-    ctx.fillStyle = afford ? '#FFFFFF' : '#C6CEDA';
-    roundRectPath(ctx, x, cardY, cardW, cardH, 8);
-    ctx.fill();
-    sketchRoundRect(ctx, x, cardY, cardW, cardH, 8,
-      afford ? (selected ? C.blue : '#4B78E8') : '#8B97A8', afford ? 2.2 : 1.6, null, 830 + i, 0.4);
+    // Card body: paper sticker with hard shadow + thick ink border
+    inkBox(ctx, x, cardY, cardW, cardH, {
+      fill: afford ? C.surface : C.surfaceAlt,
+      border: selected && afford ? C.brand : C.border,
+      lw: selected && afford ? 2.8 : 2.2,
+      r: 10,
+      shadow: [0, 3, C.shadow]
+    });
 
     if (def) {
-      txt(ctx, def.name, x + cardW / 2, cardY + 11, def.name.length > 11 ? 7 : 8, afford ? C.ink : '#5E6B7E', 'center', '700');
+      // Name plate across the top
+      ctx.fillStyle = afford ? C.brandTint : C.surfaceAlt;
+      roundRectPath(ctx, x + 2, cardY + 2, cardW - 4, 18, 8);
+      ctx.fill();
+      txt(ctx, def.name, x + cardW / 2, cardY + 11.5, def.name.length > 10 ? 8.5 : 9.5, afford ? C.ink : C.inkMuted, 'center', '700');
 
       // Preview clipped strictly inside the card so weapons never spill onto neighbours
       ctx.save();
-      roundRectPath(ctx, x + 3, cardY + 18, cardW - 6, cardH - 40, 5);
+      roundRectPath(ctx, x + 3, cardY + 20, cardW - 6, cardH - 44, 6);
       ctx.clip();
       const previewScale = Math.min(1.0, 0.72 + def.size * 0.15);
       const action = press > 0.2 ? 'attack' : 'idle';
-      drawStickman(ctx, x + cardW / 2 - 2, cardY + 64, {
-        color: afford ? C.blue : '#7D8BA0',
+      drawStickman(ctx, x + cardW / 2 - 2, cardY + 62, {
+        color: afford ? C.unitBlue : C.inkMuted,
         facing: 1,
         size: previewScale,
         weapon: def.weapon,
@@ -3182,12 +3941,14 @@ function drawBattleDock(ctx, ui, sim, dockY, H, time) {
       });
       ctx.restore();
 
-      // Meat cost pill inside card bottom
-      ctx.fillStyle = afford ? '#EDF3FF' : '#AEB8C6';
-      roundRectPath(ctx, x + 9, cardY + cardH - 20, cardW - 18, 16, 8);
-      ctx.fill();
-      iconMeat(ctx, x + cardW / 2 - 12, cardY + cardH - 12, 6.5);
-      txt(ctx, String(def.cost), x + cardW / 2 - 2, cardY + cardH - 11.5, 12, meatEnough ? C.ink : C.red, 'left', '700');
+      // Meat cost ribbon (bottom pill)
+      inkBox(ctx, x + 8, cardY + cardH - 21, cardW - 16, 17, {
+        fill: meatEnough ? C.goldTint : C.vermilionTint,
+        border: meatEnough ? C.goldDark : C.vermilion,
+        lw: 1.6, r: 8.5
+      });
+      iconMeat(ctx, x + cardW / 2 - 11, cardY + cardH - 12.5, 6.5);
+      txt(ctx, String(def.cost), x + cardW / 2 - 1, cardY + cardH - 12, 12.5, meatEnough ? C.ink : C.vermilionInk, 'left', '700');
     }
 
     ctx.restore();
@@ -3195,51 +3956,57 @@ function drawBattleDock(ctx, ui, sim, dockY, H, time) {
     ui.region('hud:summon', x, cardY, cardW, cardH, i);
   }
 
-  // Right SUPER charge button
-  const sx = 304, sw = 48, cx = sx + sw / 2;
+  // Right SUPER charge button — big vermilion thumb button with charge ring
+  const sx = 302, sw = 52, cx = sx + sw / 2;
   const ready = sim.energy >= 100;
-  const pulse = ready ? 0.5 + 0.5 * Math.sin(time * 7) : 0;
-  ctx.fillStyle = ready ? '#123E5C' : '#0B6B6D';
-  roundRectPath(ctx, sx, cardY, sw, cardH, 8);
-  ctx.fill();
-  sketchRoundRect(ctx, sx, cardY, sw, cardH, 8, ready ? C.gold : '#2B9B9D', ready ? 2.5 : 1.5, null, 880, 0.3);
-
-  ring(ctx, cx, cardY + 30, 19, '#2A555F', 3.5);
+  const pressSuper = ui.isPressed('hud:super', sx, cardY);
+  const cy = cardY + (pressSuper ? 1 : 0);
+  inkBox(ctx, sx, cy, sw, cardH, {
+    fill: ready ? C.vermilion : C.surface,
+    border: ready ? C.border : C.vermilion,
+    lw: 2.4, r: 12, shadow: [0, 3, C.shadow]
+  });
+  ring(ctx, cx, cy + 31, 19, ready ? 'rgba(252,250,244,0.28)' : C.surfaceAlt, 4);
   if (sim.energy > 0) {
-    ctx.strokeStyle = ready ? C.gold : C.purple;
-    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = ready ? C.gold : C.vermilion;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(cx, cardY + 30, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(sim.energy / 100, 0, 1));
+    ctx.arc(cx, cy + 31, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(sim.energy / 100, 0, 1));
     ctx.stroke();
   }
-  drawPowerIcon(ctx, ready ? 'meteor' : 'burst', cx, cardY + 30, 22, ready ? C.gold : '#8FD3D4');
-  txt(ctx, ready ? 'READY' : Math.floor(sim.energy) + '%', cx, cardY + 60, 10, ready ? C.gold : '#FFFFFF', 'center', '700');
-  txt(ctx, 'SUPER', cx, cardY + 74, 8, ready ? '#FFF3B0' : '#C7F2F2', 'center', '700');
+  drawPowerIcon(ctx, 'burst', cx, cy + 31, 20, ready ? C.onVermilion : C.vermilion);
+  display(ctx, ready ? 'READY!' : Math.floor(sim.energy) + '%', cx, cy + 61, ready ? 15 : 14, ready ? C.onVermilion : C.ink, { align: 'center', spacing: 0.4 });
+  txt(ctx, 'SUPER', cx, cy + 75, 8.5, ready ? 'rgba(252,250,244,0.85)' : C.inkMuted, 'center', '700');
   ui.region('hud:super', sx, cardY, sw, cardH);
 
-  // First-battle spawn hint sits in the 30px strip BELOW ground, never over units
+  // First-battle spawn hint sits in the clear strip BELOW ground, never over units
   if (sim.tutSpawn && alive === 0) {
     const bob = Math.sin(time * 5) * 2.5;
     const ax = startX + cardW / 2;
-    txt(ctx, 'Tap a warrior card to summon!', W / 2, dockY - 17 + bob * 0.4, 10, C.blue, 'center', '700');
-    line(ctx, ax, dockY - 10, ax, dockY - 3, C.blue, 2.2, 890, 0);
+    txt(ctx, 'Tap a warrior card to summon!', W / 2, dockY - 13 + bob * 0.3, 11.5, C.brandInk, 'center', '700');
+    line(ctx, ax, dockY - 6, ax, dockY - 1, C.brand, 2.4, 890, 0);
   }
 }
 
 function drawSuperWheel(ctx, ui, sim, save, screenH) {
   ui.pushLayer('overlay');
   const H = screenH || 640;
-  ctx.fillStyle = 'rgba(10,30,45,0.52)';
+  ctx.fillStyle = C.scrim;
   ctx.fillRect(0, 0, W, H);
   ui.region('overlay:block', 0, 0, W, H); // swallow taps on dimmed battlefield while picking a power
 
-  const cx = W / 2, cy = Math.round(HEADER_H + (sim.groundY - HEADER_H) * 0.48);
-  const r = 122;
+  const cx = W / 2, cy = Math.round(HEADER_H + (sim.groundY - HEADER_H) * 0.5);
+  const r = 120;
 
-  // Panel backdrop brackets
-  ctx.fillStyle = '#FFFFFF';
+  // Paper sticker backdrop behind the wheel
+  ctx.fillStyle = C.shadow;
   ctx.beginPath();
-  ctx.arc(cx, cy, r + 8, 0, Math.PI * 2);
+  ctx.arc(cx + 4, cy + 4, r + 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = C.surface;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r + 10, 0, Math.PI * 2);
   ctx.fill();
 
   for (let i = 0; i < POWERS.length; i++) {
@@ -3252,38 +4019,40 @@ function drawSuperWheel(ctx, ui, sim, save, screenH) {
     ctx.moveTo(cx, cy);
     ctx.arc(cx, cy, r, a0, a1);
     ctx.closePath();
-    ctx.fillStyle = locked ? '#E7ECF2' : (i % 2 === 0 ? '#EEF4FF' : '#FFFFFF');
+    ctx.fillStyle = locked ? C.surfaceAlt : (i % 2 === 0 ? C.brandTint : C.surface);
     ctx.fill();
-    ctx.strokeStyle = C.blueSoft;
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = C.border;
+    ctx.lineWidth = 1.6;
     ctx.stroke();
 
     const am = (a0 + a1) / 2;
-    const ix = cx + Math.cos(am) * 76, iy = cy + Math.sin(am) * 76;
-    drawPowerIcon(ctx, p.icon, ix, iy - 8, 26, locked ? C.grey : p.color);
-    txt(ctx, p.name, ix, iy + 12, p.name.length > 8 ? 7 : 8, locked ? C.grey : C.ink, 'center', '700');
-    txt(ctx, locked ? 'Stage ' + p.unlockStage : (p.unlockStage <= 3 ? 'READY' : 'OPEN'), ix, iy + 23, 7, locked ? C.red : C.green, 'center', '700');
+    const ix = cx + Math.cos(am) * 74, iy = cy + Math.sin(am) * 74;
+    drawPowerIcon(ctx, p.icon, ix, iy - 9, 26, locked ? C.inkMuted : p.color);
+    txt(ctx, p.name, ix, iy + 11, p.name.length > 8 ? 7.5 : 8.5, locked ? C.inkMuted : C.ink, 'center', '700');
+    txt(ctx, locked ? 'Stage ' + p.unlockStage : 'TAP', ix, iy + 22, 7.5, locked ? C.vermilionInk : C.brandInk, 'center', '700');
 
     ui.region('power:cast', 0, 0, 0, 0, p.id, { cx, cy, r: r - 3, r0: 34, a0, a1, full: false });
   }
 
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.strokeStyle = C.blue;
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 2.6;
   ctx.stroke();
 
-  ctx.fillStyle = C.blue;
+  fillCircle(ctx, cx, cy, 32, C.vermilion);
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.arc(cx, cy, 33, 0, Math.PI * 2);
-  ctx.fill();
-  txt(ctx, 'SUPER', cx, cy - 7, 10, '#FFFFFF', 'center', '700');
-  txt(ctx, 'POWER', cx, cy + 7, 10, '#FFFFFF', 'center', '700');
+  ctx.arc(cx, cy, 32, 0, Math.PI * 2);
+  ctx.stroke();
+  display(ctx, 'SUPER', cx, cy - 6, 14, C.onVermilion, { align: 'center', spacing: 0.4 });
+  txt(ctx, 'POWER', cx, cy + 8, 8.5, C.onVermilion, 'center', '700');
 
-  blueButton(ctx, ui, 'power:close', cx - 58, cy + r + 18, 116, 34, 'CLOSE', {
-    size: 12, fill: '#EDF2F8', border: C.pencilDark, color: C.ink
+  blueButton(ctx, ui, 'power:close', cx - 58, cy + r + 20, 116, 36, 'CLOSE', {
+    size: 13, fill: C.surface, color: C.ink, border: C.border, shadow: [0, 3, C.shadow]
   });
-  txt(ctx, 'Choose a power — battle paused', cx, cy - r - 18, 11, '#FFFFFF', 'center', '700');
+  display(ctx, 'CHOOSE A POWER — BATTLE PAUSED', cx, cy - r - 22, 14, C.onBrand, { align: 'center', spacing: 0.8 });
 
   ui.popLayer();
 }
@@ -3293,18 +4062,10 @@ function drawBattleBanner(ctx, sim) {
   for (let i = 0; i < sim.banners.length; i++) {
     const b = sim.banners[i];
     const alpha = clamp(Math.min(b.life / 0.4, (b.max - b.life) * 5 + 0.2), 0, 1);
-    const y = HEADER_H + 66 + i * 24 - (1 - easeOutCubic(1 - b.life / b.max)) * 6;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.font = '700 20px "Trebuchet MS", "Segoe UI", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.strokeText(b.text, W / 2, y);
-    ctx.fillStyle = b.color;
-    ctx.fillText(b.text, W / 2, y);
-    ctx.restore();
+    const y = HEADER_H + 74 + i * 26 - (1 - easeOutCubic(1 - b.life / b.max)) * 6;
+    display(ctx, b.text, W / 2, y, 22, b.color, {
+      align: 'center', outline: C.surface, outlineW: 5, alpha, spacing: 0.8
+    });
   }
 }
 
@@ -3316,10 +4077,12 @@ function drawBattleBanner(ctx, sim) {
   const { lerp } = __require("src/core/math.js");
   const { drawBattleBackground, drawGroundStrip } = __require("src/render/background.js");
   const { drawStickman } = __require("src/render/stickman.js");
-  const { drawBase, drawHeader } = __require("src/render/widgets.js");
+  const { drawBase, drawHeader, drawBottomNav } = __require("src/render/widgets.js");
+  const { notifDots } = __require("src/screens/common.js");
   const { ring, poly, seg, txt } = __require("src/render/primitives.js");
   const { drawBattleTopChrome, drawBattleDock, drawSuperWheel, drawBattleBanner } = __require("src/battle/hud.js");
 /* Battlefield rendering: interpolated camera & entities, parallax scenery, world FX and HUD. */
+
 
 
 
@@ -3533,12 +4296,14 @@ function renderBattle(ctx, ui, app, alpha) {
     const f = sim.floaters[i];
     ctx.save();
     ctx.globalAlpha = Math.min(1, f.life * 2.4);
-    ctx.font = '700 ' + Math.round(f.size) + 'px "Trebuchet MS", "Segoe UI", Arial, sans-serif';
+    ctx.font = '700 ' + Math.round(f.size) + 'px "Space Grotesk", "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = C.surface;
+    ctx.globalAlpha *= 0.9;
+    ctx.lineWidth = 3.2;
     ctx.strokeText(f.text, f.x, f.y);
+    ctx.globalAlpha = Math.min(1, f.life * 2.4);
     ctx.fillStyle = f.color;
     ctx.fillText(f.text, f.x, f.y);
     ctx.restore();
@@ -3550,8 +4315,9 @@ function renderBattle(ctx, ui, app, alpha) {
   drawBattleBanner(ctx, sim);
   drawBattleTopChrome(ctx, ui, sim, save, camLeft);
 
-  // Battle header drawn in chrome layer (above banner, below dock/modals)
+  // Battle header + labeled bottom navigation (same chrome as every menu screen)
   drawHeader(ctx, ui, 'Battle', { back: true, gems: save.gems, coins: save.coins });
+  drawBottomNav(ctx, ui, 'battle', notifDots(save), layout.h);
 
   drawBattleDock(ctx, ui, sim, layout.dockY, layout.h, sim.time);
 
@@ -3623,7 +4389,18 @@ class UIContext {
 
   region(id, x, y, w, h, data, circle) {
     const top = this.clipStack[this.clipStack.length - 1];
-    if (top && (x + w <= top.x0 || x >= top.x1 || y + h <= top.y0 || y >= top.y1)) return null;
+    // Circular regions carry no rectangle (w=h=0), so they are only rejected by
+    // the clip when their own centre lies outside the clipped band.
+    if (circle) {
+      const c = circle;
+      if (top && (c.cx < top.x0 || c.cx > top.x1 || c.cy < top.y0 || c.cy > top.y1)) return null;
+    } else if (top && (x + w <= top.x0 || x >= top.x1 || y + h <= top.y0 || y >= top.y1)) {
+      return null;
+    } else if (top && (x < top.x0 || x + w > top.x1 || y < top.y0 || y + h > top.y1)) {
+      // Region straddles the clip boundary: it would be drawn partially under a
+      // chrome bar (nav / header) where a real tap must not reach it.
+      return null;
+    }
 
     const r = this.pool[this.cursor] || (this.pool[this.cursor] = {});
     this.cursor++;
@@ -3702,11 +4479,12 @@ class UIContext {
       if (isFn ? !idOrPredicate(r) : r.id !== idOrPredicate) continue;
       if (r.circle) {
         const c = r.circle;
-        if (c.full) return { id: r.id, x: c.cx, y: c.cy - c.r * 0.5, region: r };
         const tau = Math.PI * 2;
         const span = (((c.a1 - c.a0) % tau) + tau) % tau;
         const am = c.a0 + span * 0.5;
-        const rr = (c.r0 + c.r) * 0.5;
+        // Aim at the middle of the annulus (between the inner hub and the rim)
+        // so the returned point is unmistakably inside the sector wedge.
+        const rr = c.r0 ? (c.r0 + c.r) * 0.5 : c.r * 0.6;
         return { id: r.id, x: c.cx + Math.cos(am) * rr, y: c.cy + Math.sin(am) * rr, region: r };
       }
       const x0 = Math.max(r.x, r.cx0), x1 = Math.min(r.x + r.w, r.cx1);
@@ -3957,215 +4735,182 @@ const SFX = {
 
   Object.assign(__exports, { configureAudio, syncMusic, unlockAudio, suspendAudio, SFX });
 },
-"src/screens/common.js": function(__exports, __require) {
-  'use strict';
-  const { W, HEADER_H, ERAS, BASE_UPGRADES, DAILY_DEFS } = __require("src/core/data.js");
-  const { clamp } = __require("src/core/math.js");
-  const { upgradeCost, evolveCost, todayKey } = __require("src/core/save.js");
-  const { drawBottomNav } = __require("src/render/widgets.js");
-/* Shared menu screen helpers: scroll clipping, notification badges, navigation mapping. */
-
-
-
-
-
-const SCROLL_SCREENS = new Set(['shop', 'daily', 'mobs', 'cards', 'levels', 'settings']);
-
-function navActiveFor(screen, subTab) {
-  if (screen === 'shop' || screen === 'daily') return 'shop';
-  if (screen === 'cards') return 'cards';
-  if (screen === 'mobs') return subTab === 'evolution' ? 'evolution' : 'mobs';
-  return 'battle';
-}
-
-function notifDots(s) {
-  let canClaimTask = false;
-  for (const d of DAILY_DEFS) {
-    if (!s.dailyClaimed[d.id] && (s.daily[d.id] || 0) >= d.goal) { canClaimTask = true; break; }
-  }
-  let canUpgradeBase = false;
-  for (const u of BASE_UPGRADES) {
-    if ((s.base[u.id] || 0) < u.max && s.coins >= upgradeCost(u.id, s)) { canUpgradeBase = true; break; }
-  }
-  let canUpgradeCard = false;
-  for (const k in s.cards) {
-    const c = s.cards[k];
-    if (c && c.owned && c.level < 20 && c.level * 20 <= s.gems) { canUpgradeCard = true; break; }
-  }
-  return {
-    shop: (s.dailyGiftDay !== todayKey()) || canClaimTask,
-    mobs: canUpgradeBase,
-    cards: canUpgradeCard,
-    evolution: s.era < ERAS.length - 1 && s.coins >= evolveCost(s)
-  };
-}
-
-/* Clips drawing AND hit testing to the visible scroll window. Returns Y offset `sy`. */
-function beginScroll(ctx, app, contentHeight, scrollTop = HEADER_H + 2) {
-  const bot = app.layout.h - 48;
-  app.maxScroll = Math.max(0, contentHeight - (bot - scrollTop));
-  app.scrollY = clamp(app.scrollY, 0, app.maxScroll);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, scrollTop, W, bot - scrollTop);
-  ctx.clip();
-  app.ui.pushClip(0, scrollTop, W, bot - scrollTop);
-  return -app.scrollY;
-}
-
-function endScroll(ctx, app) {
-  app.ui.popClip();
-  ctx.restore();
-}
-
-function drawScreenFooter(ctx, app) {
-  drawBottomNav(ctx, app.ui, navActiveFor(app.screen, app.subTab), notifDots(app.save), app.layout.h);
-}
-
-  Object.assign(__exports, { navActiveFor, notifDots, beginScroll, endScroll, drawScreenFooter, SCROLL_SCREENS });
-},
 "src/screens/shop.js": function(__exports, __require) {
   'use strict';
   const { COLORS: C, W, DAILY_DEFS, WHEEL_PRIZES } = __require("src/core/data.js");
-  const { todayKey } = __require("src/core/save.js");
-  const { roundRectPath, sketchRoundRect, txt } = __require("src/render/primitives.js");
+  const { todayKey, fmt } = __require("src/core/save.js");
+  const { roundRectPath, txt, display, inkBox, eyebrow, line, fillCircle, sticker } = __require("src/render/primitives.js");
   const { iconGem, iconCoin, drawCardIcon } = __require("src/render/icons.js");
-  const { panel, drawHeader, blueButton, costButton, progressBar } = __require("src/render/widgets.js");
+  const { drawHeader, inkButton, costButton, progressBar, sectionLabel } = __require("src/render/widgets.js");
   const { beginScroll, endScroll, drawScreenFooter } = __require("src/screens/common.js");
-/* Shop, lucky wheel and daily tasks screens. */
+/* Shop, lucky wheel and daily tasks screens.
+   Ink & Paper Zine: compact gift streak strip, risograph wheel, offer rows, task tickets. */
 
 
 
 
 
 
+
+/* Shared offer row: icon plate, title + subtitle, trailing button. */
+function offerRow(ctx, ui, id, y, opts) {
+  inkBox(ctx, 12, y, W - 24, 62, { fill: C.surface, border: C.border, lw: 2, r: 12, shadow: [3, 3, C.shadow] });
+  inkBox(ctx, 20, y + 9, 44, 44, { fill: opts.tint, border: C.border, lw: 1.8, r: 10 });
+  opts.icon(ctx, 42, y + 31, 24);
+  txt(ctx, opts.title, 74, y + 20, 13.5, C.ink, 'left', '700');
+  txt(ctx, opts.sub, 74, y + 38, 11, C.inkMuted, 'left', '600');
+  if (opts.button) opts.button();
+  else costButton(ctx, ui, id, W - 108, y + 16, 86, 30, { currency: 'coin', cost: opts.cost, affordable: opts.affordable !== false, data: opts.data, size: 12.5 });
+}
 
 function renderShop(ctx, app) {
   const { ui, save: s } = app;
   drawHeader(ctx, ui, 'Shop', { back: false, gems: s.gems, coins: s.coins });
 
-  const sy = beginScroll(ctx, app, 620);
+  const sy = beginScroll(ctx, app, 684);
 
-  // --- Daily reward streak ---
-  panel(ctx, 12, 52 + sy, W - 24, 114, C.blue, 0.85, '#FFFFFF');
-  txt(ctx, 'Daily Reward', 24, 68 + sy, 14, C.blue, 'left', '700');
-  txt(ctx, 'Streak: ' + (s.dailyGiftStreak || 0) + ' days', W - 24, 68 + sy, 10, C.pencilDark, 'right', '700');
+  // --- Daily reward streak: compact paper ticket ---
+  {
+    const y = 66 + sy;
+    inkBox(ctx, 12, y, W - 24, 92, { fill: C.goldTint, border: C.border, lw: 2, r: 12, shadow: [3, 3, C.shadow] });
+    display(ctx, 'Daily Reward', 22, y + 16, 19, C.ink, { align: 'left', spacing: 0.8 });
+    txt(ctx, 'STREAK ' + (s.dailyGiftStreak || 0) + ' DAYS', W - 22, y + 15, 10, C.goldInk, 'right', '700', undefined, 0.8);
 
-  const day = ((s.dailyGiftStreak || 0) % 7) + 1;
-  const claimedToday = s.dailyGiftDay === todayKey();
-  for (let i = 0; i < 7; i++) {
-    const x = 20 + i * 46, y = 80 + sy;
-    const active = i === day - 1;
-    const done = claimedToday && i < day;
-    ctx.fillStyle = active ? '#E6EEFF' : '#F2F6FB';
-    roundRectPath(ctx, x, y, 41, 44, 5);
-    ctx.fill();
-    sketchRoundRect(ctx, x, y, 41, 44, 5, active ? C.blue : C.pencil, 1.4, null, 900 + i, 0.3);
-    txt(ctx, 'D' + (i + 1), x + 20.5, y + 10, 9, active ? C.blue : C.pencilDark, 'center', '700');
-    if (i % 2 === 0) iconCoin(ctx, x + 20.5, y + 26, 7.5);
-    else iconGem(ctx, x + 20.5, y + 26, 7.5);
-    if (done) txt(ctx, '✓', x + 32, y + 9, 10, C.green, 'center', '700');
+    const day = ((s.dailyGiftStreak || 0) % 7) + 1;
+    const claimedToday = s.dailyGiftDay === todayKey();
+    const cellW = 40, gap = 4, x0 = 20;
+    for (let i = 0; i < 7; i++) {
+      const x = x0 + i * (cellW + gap), cy = y + 30;
+      const active = i === day - 1;
+      const done = claimedToday ? i < day : i < day - 1;
+      inkBox(ctx, x, cy, cellW, 30, {
+        fill: active ? C.brand : (done ? C.greenTint : C.surface),
+        border: active ? C.border : C.line, lw: active ? 2 : 1.4, r: 7, shadow: active ? [0, 2, C.shadow] : null
+      });
+      const ink = active ? C.onBrand : (done ? C.greenInk : C.inkMuted);
+      txt(ctx, 'D' + (i + 1), x + 6, cy + 8, 9, ink, 'left', '700');
+      if (i % 2 === 0) iconCoin(ctx, x + 24, cy + 19, 6.5);
+      else iconGem(ctx, x + 24, cy + 19, 6.5);
+      if (done) {
+        ctx.strokeStyle = C.greenInk;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x + cellW - 11, cy + 7);
+        ctx.lineTo(x + cellW - 8, cy + 10);
+        ctx.lineTo(x + cellW - 3, cy + 4);
+        ctx.stroke();
+      }
+    }
+    inkButton(ctx, ui, 'shop:gift', 110, y + 64, 140, 28, claimedToday ? 'CLAIMED TODAY' : 'CLAIM REWARD', {
+      size: 11.5, disabled: claimedToday, fill: C.brand, r: 10
+    });
   }
-  blueButton(ctx, ui, 'shop:gift', 110, 131 + sy, 140, 27, claimedToday ? 'CLAIMED TODAY' : 'CLAIM REWARD', {
-    size: 11, disabled: claimedToday, fill: claimedToday ? C.grey : C.equipBlue, border: claimedToday ? C.pencilDark : C.blueDark
-  });
 
-  // --- Lucky wheel ---
-  panel(ctx, 12, 178 + sy, W - 24, 214, C.blue, 0.85, '#FFFFFF');
-  txt(ctx, 'Lucky Wheel', 24, 194 + sy, 14, C.blue, 'left', '700');
-  const freeSpin = s.wheelDay !== todayKey();
-  txt(ctx, freeSpin ? 'Free daily spin available!' : 'Extra spins cost 100 gems', W - 24, 194 + sy, 9, freeSpin ? C.green : C.pencilDark, 'right', '600');
+  // --- Lucky wheel: risograph sectors ---
+  {
+    const y = 190 + sy;
+    inkBox(ctx, 12, y, W - 24, 228, { fill: C.surface, border: C.border, lw: 2, r: 14, shadow: [4, 4, C.shadow] });
+    display(ctx, 'Lucky Wheel', 24, y + 20, 20, C.ink, { align: 'left', spacing: 0.8 });
+    const freeSpin = s.wheelDay !== todayKey();
+    txt(ctx, freeSpin ? 'FREE SPIN READY' : 'EXTRA SPIN · 100 GEMS', W - 24, y + 20, 10, freeSpin ? C.greenInk : C.inkMuted, 'right', '700', undefined, 0.8);
 
-  const cx = 180, cy = 286 + sy, r = 68;
-  // _wheelAngle is updated during the spin and on completion, so the wheel never snaps back to 0.
-  const off = app.wheel ? app.wheel.angle : (app._wheelAngle || 0);
-  for (let i = 0; i < 8; i++) {
-    const a0 = -Math.PI / 2 + (i * Math.PI) / 4 + off;
-    const a1 = a0 + Math.PI / 4;
+    const cx = W / 2, cy = y + 108, r = 66;
+    const off = app.wheel ? app.wheel.angle : (app._wheelAngle || 0);
+    // hard offset disc shadow
+    fillCircle(ctx, cx, cy + 4, r + 6, C.shadow);
+    for (let i = 0; i < 8; i++) {
+      const a0 = -Math.PI / 2 + (i * Math.PI) / 4 + off;
+      const a1 = a0 + Math.PI / 4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, r, a0, a1);
+      ctx.closePath();
+      ctx.fillStyle = i % 2 ? C.brandTint : C.goldTint;
+      ctx.fill();
+      ctx.strokeStyle = C.border;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      const am = (a0 + a1) / 2;
+      const pr = WHEEL_PRIZES[i];
+      ctx.save();
+      ctx.translate(cx + Math.cos(am) * 42, cy + Math.sin(am) * 42);
+      ctx.rotate(am + Math.PI / 2);
+      if (pr.coins) iconCoin(ctx, 0, -5, 7);
+      else if (pr.gems) iconGem(ctx, 0, -5, 7);
+      else drawCardIcon(ctx, 'star', 0, -5, 13, C.gemInk);
+      txt(ctx, pr.coins ? String(pr.coins) : (pr.gems ? String(pr.gems) : 'CARD'), 0, 10, 8.5, C.ink, 'center', '700');
+      ctx.restore();
+    }
+    ctx.strokeStyle = C.border;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, r, a0, a1);
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    fillCircle(ctx, cx, cy, 15, C.surface);
+    ctx.strokeStyle = C.border;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 15, 0, Math.PI * 2);
+    ctx.stroke();
+    txt(ctx, 'SPIN', cx, cy + 0.5, 8.5, C.ink, 'center', '700');
+
+    // Pointer triangle with ink outline
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r + 6);
+    ctx.lineTo(cx - 8, cy - r - 10);
+    ctx.lineTo(cx + 8, cy - r - 10);
     ctx.closePath();
-    ctx.fillStyle = i % 2 ? '#EDF3FF' : '#FFF6DE';
+    ctx.fillStyle = C.vermilion;
     ctx.fill();
-    ctx.strokeStyle = C.blueSoft;
-    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = C.border;
+    ctx.lineWidth = 2;
     ctx.stroke();
 
-    const am = (a0 + a1) / 2;
-    const pr = WHEEL_PRIZES[i];
-    ctx.save();
-    ctx.translate(cx + Math.cos(am) * 44, cy + Math.sin(am) * 44);
-    ctx.rotate(am + Math.PI / 2);
-    if (pr.coins) iconCoin(ctx, 0, -5, 7);
-    else if (pr.gems) iconGem(ctx, 0, -5, 7);
-    else drawCardIcon(ctx, 'star', 0, -5, 13, C.purple);
-    txt(ctx, pr.coins ? String(pr.coins) : (pr.gems ? String(pr.gems) : 'CARD'), 0, 10, 8, C.ink, 'center', '700');
-    ctx.restore();
+    const spinDisabled = !!app.wheel;
+    costButton(ctx, ui, 'shop:spin', W / 2 - 78, y + 186, 156, 32, {
+      currency: freeSpin ? 'coin' : 'gem',
+      cost: 100,
+      label: spinDisabled ? 'SPINNING...' : (freeSpin ? 'FREE SPIN' : null),
+      disabled: spinDisabled,
+      size: 12.5,
+      fill: spinDisabled ? undefined : C.brand,
+      color: C.onBrand
+    });
   }
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 14, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = C.blue;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  txt(ctx, 'SPIN', cx, cy, 8, C.blue, 'center', '700');
-
-  ctx.fillStyle = C.red;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - r + 4);
-  ctx.lineTo(cx - 7, cy - r - 9);
-  ctx.lineTo(cx + 7, cy - r - 9);
-  ctx.closePath();
-  ctx.fill();
-
-  const spinDisabled = !!app.wheel;
-  costButton(ctx, ui, 'shop:spin', 104, 368 + sy, 152, 27, {
-    currency: freeSpin ? 'coin' : 'gem',
-    cost: 100,
-    label: spinDisabled ? 'SPINNING...' : (freeSpin ? 'FREE SPIN' : null),
-    disabled: spinDisabled,
-    size: 12
-  });
 
   // --- Card pack offer ---
-  ctx.fillStyle = '#EEF4FF';
-  roundRectPath(ctx, 14, 404 + sy, W - 28, 54, 8);
-  ctx.fill();
-  drawCardIcon(ctx, 'star', 40, 431 + sy, 26, C.purple);
-  txt(ctx, 'Special Card Pack', 62, 422 + sy, 12, C.ink, 'left', '700');
-  txt(ctx, 'Upgrade a random owned card', 62, 440 + sy, 10, C.pencilDark, 'left', '600');
-  costButton(ctx, ui, 'shop:pack', W - 96, 417 + sy, 80, 28, { cost: 500, size: 12 });
+  offerRow(ctx, ui, 'shop:pack', 432 + sy, {
+    tint: C.gemTint, title: 'Special Card Pack', sub: 'Upgrade a random owned card',
+    icon: (c, x, y, s2) => drawCardIcon(c, 'star', x, y, s2, C.gemInk),
+    cost: 500, affordable: s.coins >= 500
+  });
 
   // --- Achievement ---
-  const achDone = !!s.gemAch;
-  ctx.fillStyle = '#F5EEFF';
-  roundRectPath(ctx, 14, 468 + sy, W - 28, 54, 8);
-  ctx.fill();
-  iconGem(ctx, 40, 495 + sy, 10);
-  txt(ctx, 'Warrior Achievement', 62, 486 + sy, 12, C.ink, 'left', '700');
-  txt(ctx, 'Win 3 battles (' + Math.min(3, s.stats.wins) + '/3)', 62, 504 + sy, 10, C.pencilDark, 'left', '600');
-  const achReady = !achDone && s.stats.wins >= 3;
-  blueButton(ctx, ui, 'shop:ach',
-    achDone || !achReady ? W - 96 : W - 104,
-    481 + sy,
-    achDone || !achReady ? 80 : 88,
-    28,
-    achDone ? 'CLAIMED' : (achReady ? 'CLAIM +25' : Math.min(3, s.stats.wins) + '/3 WINS'), {
-      size: 10,
-      disabled: !achReady,
-      fill: achReady ? C.green : C.grey,
-      border: achReady ? '#2A8A26' : C.pencilDark
+  {
+    const y = 502 + sy;
+    const achDone = !!s.gemAch;
+    const achReady = !achDone && s.stats.wins >= 3;
+    offerRow(ctx, ui, 'shop:ach', y, {
+      tint: C.greenTint, title: 'Warrior Achievement', sub: 'Win 3 battles (' + Math.min(3, s.stats.wins) + '/3)',
+      icon: (c, x, y2, r) => iconGem(c, x, y2, r * 0.42),
+      button: () => inkButton(ctx, ui, 'shop:ach', W - 108, y + 16, 86, 30, achDone ? 'CLAIMED' : (achReady ? 'CLAIM +25' : Math.min(3, s.stats.wins) + '/3 WINS'), {
+        size: 10.5, disabled: !achReady, fill: achReady ? C.green : undefined
+      })
     });
+  }
 
   // --- Daily tasks shortcut ---
-  panel(ctx, 12, 534 + sy, W - 24, 64, C.pencilDark, 0.5, '#FFFFFF');
-  txt(ctx, 'Daily Tasks', 26, 558 + sy, 13, C.ink, 'left', '700');
-  const readyCount = DAILY_DEFS.filter(d => !s.dailyClaimed[d.id] && (s.daily[d.id] || 0) >= d.goal).length;
-  txt(ctx, readyCount ? readyCount + ' reward(s) ready to claim!' : 'Complete missions for coins & gems',
-    26, 578 + sy, 10, readyCount ? C.green : C.pencilDark, 'left', '600');
-  blueButton(ctx, ui, 'shop:tasks', W - 100, 549 + sy, 80, 32, 'OPEN', { size: 12, fill: C.teal, border: C.tealDark });
+  {
+    const y = 572 + sy;
+    const readyCount = DAILY_DEFS.filter(d => !s.dailyClaimed[d.id] && (s.daily[d.id] || 0) >= d.goal).length;
+    inkBox(ctx, 12, y, W - 24, 64, { fill: C.brandTint, border: C.border, lw: 2, r: 12, shadow: [3, 3, C.shadow] });
+    display(ctx, 'Daily Tasks', 24, y + 21, 19, C.ink, { align: 'left', spacing: 0.8 });
+    txt(ctx, readyCount ? readyCount + ' reward' + (readyCount > 1 ? 's' : '') + ' ready to claim!' : 'Complete missions for coins & gems',
+      24, y + 45, 11, readyCount ? C.greenInk : C.inkSoft, 'left', '700');
+    inkButton(ctx, ui, 'shop:tasks', W - 112, y + 16, 88, 32, 'OPEN', { size: 12.5, fill: C.ink, color: C.paper });
+  }
 
   endScroll(ctx, app);
   drawScreenFooter(ctx, app);
@@ -4175,27 +4920,32 @@ function renderDaily(ctx, app) {
   const { ui, save: s } = app;
   drawHeader(ctx, ui, 'Daily Tasks', { back: true, gems: s.gems, coins: s.coins });
 
-  const contentH = DAILY_DEFS.length * 92 + 50;
+  const contentH = DAILY_DEFS.length * 92 + 48;
   const sy = beginScroll(ctx, app, contentH);
-  txt(ctx, 'Complete tasks to earn coins & gems', W / 2, 62 + sy, 12, C.pencilDark, 'center', '600');
+  txt(ctx, 'Complete tasks to earn coins & gems', 18, 70 + sy, 11.5, C.inkMuted, 'left', '600');
 
   DAILY_DEFS.forEach((def, i) => {
-    const y = 82 + i * 92 + sy;
-    panel(ctx, 14, y, W - 28, 80, C.blue, 0.8, '#FFFFFF');
-    txt(ctx, def.name, 26, y + 20, 13, C.ink, 'left', '700');
+    const y = 84 + i * 92 + sy;
     const prog = Math.min(def.goal, s.daily[def.id] || 0);
-    txt(ctx, Math.floor(prog) + '/' + def.goal, W - 26, y + 20, 12, C.blue, 'right', '700');
-    progressBar(ctx, 26, y + 36, W - 52, 8, prog / def.goal, C.blue);
-    iconCoin(ctx, 36, y + 60, 7);
-    txt(ctx, def.reward.coins, 48, y + 60, 11, C.ink, 'left', '700');
-    iconGem(ctx, 108, y + 60, 7);
-    txt(ctx, def.reward.gems, 120, y + 60, 11, C.ink, 'left', '700');
-
     const claimed = !!s.dailyClaimed[def.id];
     const ready = prog >= def.goal && !claimed;
-    blueButton(ctx, ui, 'daily:claim', W - 106, y + 46, 80, 26, claimed ? 'DONE' : 'CLAIM', {
-      size: 11, data: def.id, disabled: !ready,
-      fill: ready ? C.green : C.grey, border: ready ? '#2A8A26' : C.pencilDark
+    inkBox(ctx, 12, y, W - 24, 82, {
+      fill: C.surface, border: ready ? C.green : C.border, lw: ready ? 2.4 : 2, r: 12, shadow: [3, 3, C.shadow]
+    });
+    txt(ctx, def.name, 24, y + 20, 13.5, C.ink, 'left', '700');
+    txt(ctx, Math.floor(prog) + '/' + def.goal, W - 24, y + 20, 12, ready ? C.greenInk : C.brandInk, 'right', '700');
+    progressBar(ctx, 24, y + 36, W - 48, 9, prog / def.goal, ready ? C.green : C.brand, C.surfaceAlt, { hatch: true });
+
+    // Reward chips
+    inkBox(ctx, 24, y + 52, 74, 22, { fill: C.goldTint, border: C.line, lw: 1.4, r: 11 });
+    iconCoin(ctx, 36, y + 63, 7);
+    txt(ctx, fmt(def.reward.coins), 47, y + 63.5, 11.5, C.goldInk, 'left', '700');
+    inkBox(ctx, 104, y + 52, 64, 22, { fill: C.gemTint, border: C.line, lw: 1.4, r: 11 });
+    iconGem(ctx, 116, y + 63, 7);
+    txt(ctx, fmt(def.reward.gems), 127, y + 63.5, 11.5, C.gemInk, 'left', '700');
+
+    inkButton(ctx, ui, 'daily:claim', W - 106, y + 48, 82, 28, claimed ? 'DONE' : 'CLAIM', {
+      size: 11.5, data: def.id, disabled: !ready, fill: ready ? C.green : undefined
     });
   });
 
@@ -4207,15 +4957,19 @@ function renderDaily(ctx, app) {
 },
 "src/screens/mobs.js": function(__exports, __require) {
   'use strict';
-  const { COLORS: C, W, ERAS, UNITS, BASE_UPGRADES, STARTER_MOBS, UNIT_BY_ID, CARD_MAX } = __require("src/core/data.js");
+  const { COLORS: C, W, NAV_H, ERAS, UNITS, BASE_UPGRADES, STARTER_MOBS, UNIT_BY_ID } = __require("src/core/data.js");
+  const { TYPE } = __require("src/core/theme.js");
   const { clamp } = __require("src/core/math.js");
   const { upgradeCost, evolveCost, difficultyMult, saveGame, fmt } = __require("src/core/save.js");
-  const { roundRectPath, sketchRoundRect, txt, line, poly } = __require("src/render/primitives.js");
-  const { iconCoin, drawCardIcon, drawNavIcon } = __require("src/render/icons.js");
+  const { roundRectPath, chamferPath, txt, display, inkBox, line, poly, fillCircle, sticker, eyebrow } = __require("src/render/primitives.js");
+  const { iconCoin, iconMeat, drawCardIcon, drawNavIcon } = __require("src/render/icons.js");
   const { drawStickman } = __require("src/render/stickman.js");
-  const { panel, drawHeader, blueButton, costButton } = __require("src/render/widgets.js");
+  const { drawHeader, costButton, inkButton, segmented, pips, progressBar } = __require("src/render/widgets.js");
   const { beginScroll, endScroll, drawScreenFooter } = __require("src/screens/common.js");
-/* Mobs screen with Base | Mobs | Evolution sub-tabs. */
+/* Units screen (nav: Units / Evolve) with Warriors | Base | Evolution sub-tabs.
+   Ink & Paper Zine design: trading-card unit tiles, ledger rows for Base,
+   and a sticky evolve CTA that never overlaps the scroll list. */
+
 
 
 
@@ -4226,47 +4980,38 @@ function renderDaily(ctx, app) {
 
 
 const TABS = [
+  { id: 'mobs', label: 'Warriors' },
   { id: 'base', label: 'Base' },
-  { id: 'mobs', label: 'Mobs' },
   { id: 'evolution', label: 'Evolution' }
 ];
 
 function renderMobs(ctx, app) {
   const { ui, save: s } = app;
-  drawHeader(ctx, ui, 'Mobs', { back: true, gems: s.gems, coins: s.coins });
+  drawHeader(ctx, ui, app.subTab === 'evolution' ? 'Evolve' : 'Units', { back: true, gems: s.gems, coins: s.coins });
 
   // Fixed sub-tab strip (never scrolls under header)
-  const y = 48, h = 30, seg = (W - 24) / 3;
+  const y = 64, h = 38;
   ui.pushLayer('chrome');
-  ctx.fillStyle = C.tealDark;
-  ctx.fillRect(12, y, W - 24, h);
-  TABS.forEach((t, i) => {
-    const tx = 12 + i * seg;
-    const active = app.subTab === t.id;
-    if (active) {
-      ctx.fillStyle = C.tealLight;
-      ctx.fillRect(tx, y, seg, h);
-    }
-    txt(ctx, t.label, tx + seg / 2, y + h / 2 + 0.5, 13, '#FFFFFF', 'center', active ? '700' : '600');
-    ui.region('mobs:tab', tx, y, seg, h, t.id);
+  const activeIdx = TABS.findIndex(t => t.id === app.subTab);
+  segmented(ctx, ui, 'mobs:tab', 12, y, W - 24, h, TABS.map(t => t.label), activeIdx < 0 ? 0 : activeIdx, {
+    data: TABS.map(t => t.id), activeFill: C.ink, activeColor: C.paper, size: 12.5
   });
   ui.popLayer();
 
-  const scrollTop = y + h + 4;
+  const scrollTop = y + h + 10;
   if (app.subTab === 'base') {
-    const sy = beginScroll(ctx, app, BASE_UPGRADES.length * 74 + 60, scrollTop);
+    const contentH = BASE_UPGRADES.length * 76 + 76;
+    const sy = beginScroll(ctx, app, contentH, scrollTop);
     drawBaseTab(ctx, app, sy);
     endScroll(ctx, app);
   } else if (app.subTab === 'mobs') {
     const rows = Math.ceil(UNITS.length / 3);
-    const contentH = 108 + (rows - 1) * 142 + 134 + 16;
+    const contentH = 30 + rows * 148 + 12;
     const sy = beginScroll(ctx, app, contentH, scrollTop);
     drawMobsTab(ctx, app, sy);
     endScroll(ctx, app);
   } else {
-    const sy = beginScroll(ctx, app, 380, scrollTop);
-    drawEvolutionTab(ctx, app, sy);
-    endScroll(ctx, app);
+    drawEvolutionTab(ctx, app, scrollTop);
   }
 
   drawScreenFooter(ctx, app);
@@ -4275,22 +5020,29 @@ function renderMobs(ctx, app) {
 function drawBaseTab(ctx, app, sy) {
   const { ui, save: s } = app;
   const spLvl = s.base.spawnLvl || 0;
-  txt(ctx, 'Spawn units lvl ' + spLvl + '/' + 30, 20, 100 + sy, 12, C.blue, 'left', '700');
-  txt(ctx, 'Coins x' + (1 + (s.base.coinBoost || 0) * 0.1).toFixed(1), W - 20, 100 + sy, 12, C.goldDark, 'right', '700');
+  eyebrow(ctx, 'SPAWN POWER LV ' + spLvl + '/30', 18, 132 + sy, C.brandInk, 'left');
+  eyebrow(ctx, 'COINS ×' + (1 + (s.base.coinBoost || 0) * 0.1).toFixed(1), W - 18, 132 + sy, C.goldInk, 'right');
 
   BASE_UPGRADES.forEach((u, i) => {
-    const y = 114 + i * 74 + sy;
-    panel(ctx, 12, y, W - 24, 66, C.pencilDark, 0.5, '#FFFFFF');
-    drawCardIcon(ctx, u.icon, 38, y + 33, 30, C.blue);
-    txt(ctx, u.name, 62, y + 17, 12, C.ink, 'left', '700');
-    txt(ctx, u.desc, 62, y + 34, 9, C.pencilDark, 'left', '600');
-    txt(ctx, 'LV ' + (s.base[u.id] || 0) + '/' + u.max, 62, y + 52, 10, C.blue, 'left', '700');
-
+    const y = 148 + i * 76 + sy;
     const lvl = s.base[u.id] || 0;
     const maxed = lvl >= u.max;
     const cost = upgradeCost(u.id, s);
-    costButton(ctx, ui, 'base:buy', W - 94, y + 19, 82, 28, {
-      cost, maxed, data: u.id, affordable: s.coins >= cost
+
+    inkBox(ctx, 12, y, W - 24, 68, { fill: C.surface, border: C.border, lw: 2, r: 12, shadow: [3, 3, C.shadow] });
+
+    // Icon plate
+    inkBox(ctx, 20, y + 12, 44, 44, { fill: C.brandTint, border: C.border, lw: 1.8, r: 10 });
+    drawCardIcon(ctx, u.icon, 42, y + 34, 26, C.brand);
+
+    txt(ctx, u.name, 74, y + 17, 13.5, C.ink, 'left', '700');
+    txt(ctx, u.desc, 74, y + 33, 11, C.inkMuted, 'left', '600');
+    // Level pips + numeric level
+    pips(ctx, 74, y + 46, Math.min(10, u.max), Math.round((lvl / u.max) * Math.min(10, u.max)), { size: 4, h: 5, gap: 2.5 });
+    txt(ctx, lvl + '/' + u.max, 74 + Math.min(10, u.max) * 6.5 + 6, y + 49, 10.5, maxed ? C.greenInk : C.brandInk, 'left', '700');
+
+    costButton(ctx, ui, 'base:buy', W - 102, y + 19, 80, 30, {
+      cost, maxed, data: u.id, affordable: s.coins >= cost, size: 12
     });
   });
 }
@@ -4308,32 +5060,51 @@ function drawLockIcon(ctx, cx, cy, s, color) {
 
 function drawMobsTab(ctx, app, sy) {
   const { ui, save: s } = app;
-  txt(ctx, 'Tap a warrior to equip (max 3) or unlock', W / 2, 96 + sy, 11, C.pencilDark, 'center', '600');
+  const top = 64 + 38 + 10;
+  txt(ctx, 'Tap a warrior to equip (max 3) or unlock', W / 2, top + 14 + sy, 11.5, C.inkMuted, 'center', '600');
 
-  // Uniform card grid: every label and status pill sits strictly INSIDE its own card border.
+  // Trading-card unit grid: every label and pill sits strictly INSIDE its own card.
   UNITS.forEach((u, i) => {
     const col = i % 3, row = Math.floor(i / 3);
-    const x = 11 + col * 115, y = 108 + row * 142 + sy;
-    const cw = 108, ch = 134;
+    const x = 11 + col * 115, y = top + 30 + row * 148 + sy;
+    const cw = 108, ch = 140;
     const eraLocked = u.era > s.era;
     const owned = s.mobs.includes(u.id);
     const inDeck = s.deck.includes(u.id);
 
-    ctx.fillStyle = eraLocked ? '#EDF1F6' : '#FFFFFF';
-    roundRectPath(ctx, x, y, cw, ch, 8);
-    ctx.fill();
-    sketchRoundRect(ctx, x, y, cw, ch, 8,
-      inDeck ? C.blue : (eraLocked ? C.pencil : C.pencilDark),
-      inDeck ? 2.4 : 1.5, null, 1000 + i, 0.4);
+    inkBox(ctx, x, y, cw, ch, {
+      fill: eraLocked ? C.surfaceAlt : C.surface,
+      border: inDeck ? C.brand : C.border,
+      lw: inDeck ? 2.8 : 2,
+      r: 10,
+      shadow: inDeck ? [3, 4, C.shadow] : [2, 2, C.shadow]
+    });
 
-    txt(ctx, u.name, x + cw / 2, y + 15, 10, eraLocked ? C.pencilDark : C.ink, 'center', '700');
+    // Name band
+    ctx.fillStyle = inDeck ? C.brand : (eraLocked ? C.surfaceAlt : C.brandTint);
+    roundRectPath(ctx, x + 2, y + 2, cw - 4, 20, 8);
+    ctx.fill();
+    txt(ctx, u.name, x + cw / 2, y + 12.5, u.name.length > 10 ? 9 : 10, inDeck ? C.onBrand : (eraLocked ? C.inkMuted : C.ink), 'center', '700');
 
     // Preview stickman clipped cleanly inside its card body
     ctx.save();
-    roundRectPath(ctx, x + 4, y + 23, cw - 8, 76, 5);
+    roundRectPath(ctx, x + 3, y + 23, cw - 6, 86, 6);
     ctx.clip();
-    drawStickman(ctx, x + cw / 2 - 2, y + 93, {
-      color: eraLocked ? '#B4BFCE' : (inDeck ? C.blue : '#6E7E96'),
+    if (eraLocked) {
+      // Diagonal hatch wash to signal locked
+      ctx.fillStyle = C.surfaceAlt;
+      ctx.fillRect(x + 3, y + 23, cw - 6, 86);
+      ctx.strokeStyle = C.line;
+      ctx.lineWidth = 1.2;
+      for (let k = -86; k < cw + 86; k += 10) {
+        ctx.beginPath();
+        ctx.moveTo(x + k, y + 109);
+        ctx.lineTo(x + k + 86, y + 23);
+        ctx.stroke();
+      }
+    }
+    drawStickman(ctx, x + cw / 2 - 2, y + 98, {
+      color: eraLocked ? C.inkMuted : (inDeck ? C.unitBlue : C.inkSoft),
       facing: 1,
       size: Math.min(1.05, 0.68 + u.size * 0.16),
       weapon: u.weapon,
@@ -4351,81 +5122,135 @@ function drawMobsTab(ctx, app, sy) {
     });
     ctx.restore();
 
+    // Meat cost chip (top-right corner of art area) for owned / unlocked preview
+    if (!eraLocked) {
+      inkBox(ctx, x + cw - 30, y + 26, 26, 15, { fill: C.goldTint, border: C.goldDark, lw: 1.4, r: 7.5 });
+      iconMeat(ctx, x + cw - 22.5, y + 33.5, 5);
+      txt(ctx, String(u.cost), x + cw - 17, y + 34, 10, C.goldInk, 'left', '700');
+    }
+
     // Bottom status pill (purely visual; single card hit region below handles taps)
-    const px = x + 10, pw = cw - 20, py = y + 104, ph = 22;
+    const px = x + 8, pw = cw - 16, py = y + 111, ph = 22;
     if (eraLocked) {
-      ctx.fillStyle = '#E2E8F0';
-      roundRectPath(ctx, px, py, pw, ph, 6);
-      ctx.fill();
-      drawLockIcon(ctx, x + cw / 2 - 17, py + 11, 9, C.pencilDark);
-      txt(ctx, 'Era ' + (u.era + 1), x + cw / 2 - 5, py + 11.5, 10, C.pencilDark, 'left', '700');
+      inkBox(ctx, px, py, pw, ph, { fill: C.surfaceAlt, border: C.line, lw: 1.4, r: 8 });
+      drawLockIcon(ctx, x + cw / 2 - 24, py + 11, 8, C.inkMuted);
+      txt(ctx, 'Era ' + (u.era + 1), x + cw / 2 - 14, py + 11.5, 10, C.inkMuted, 'left', '700');
     } else if (inDeck) {
-      ctx.fillStyle = C.blue;
-      roundRectPath(ctx, px, py, pw, ph, 6);
-      ctx.fill();
-      txt(ctx, 'EQUIPPED', x + cw / 2, py + 11.5, 10, '#FFFFFF', 'center', '700');
+      inkBox(ctx, px, py, pw, ph, { fill: C.brand, border: C.border, lw: 1.6, r: 8 });
+      txt(ctx, 'EQUIPPED', x + cw / 2, py + 11.5, 10, C.onBrand, 'center', '700');
     } else if (owned) {
-      ctx.fillStyle = '#EDF3FF';
-      roundRectPath(ctx, px, py, pw, ph, 6);
-      ctx.fill();
-      sketchRoundRect(ctx, px, py, pw, ph, 6, C.blueSoft, 1.3, null, 1100 + i, 0.25);
-      txt(ctx, 'EQUIP', x + cw / 2, py + 11.5, 10, C.blue, 'center', '700');
+      inkBox(ctx, px, py, pw, ph, { fill: C.brandTint, border: C.brand, lw: 1.6, r: 8 });
+      txt(ctx, 'EQUIP', x + cw / 2, py + 11.5, 10.5, C.brandInk, 'center', '700');
     } else {
-      ctx.fillStyle = '#FFF7E0';
-      roundRectPath(ctx, px, py, pw, ph, 6);
-      ctx.fill();
-      sketchRoundRect(ctx, px, py, pw, ph, 6, '#E4C26A', 1.3, null, 1150 + i, 0.25);
+      inkBox(ctx, px, py, pw, ph, { fill: C.goldTint, border: C.goldDark, lw: 1.6, r: 8 });
       const label = fmt(u.unlock);
-      const tw = label.length * 6.5;
-      iconCoin(ctx, x + cw / 2 - (tw + 15) / 2 + 5, py + 11, 6.5);
-      txt(ctx, label, x + cw / 2 - (tw + 15) / 2 + 14, py + 11.5, 11, C.goldDark, 'left', '700');
+      ctx.font = '700 11px "Space Grotesk", "Segoe UI", sans-serif';
+      const tw = ctx.measureText(label).width;
+      const startX = x + cw / 2 - (tw + 17) / 2;
+      iconCoin(ctx, startX + 6, py + 11, 6.5);
+      txt(ctx, label, startX + 15, py + 11.5, 11, C.goldInk, 'left', '700');
     }
 
     ui.region('mobs:unit', x, y, cw, ch, u.id);
   });
 }
 
-function drawEvolutionTab(ctx, app, sy) {
+/* Evolution tab: era title, unit showcase, and a sticky bottom CTA that
+   stays pinned above the navigation bar so it is always reachable. */
+function drawEvolutionTab(ctx, app, top) {
   const { ui, save: s } = app;
   const era = ERAS[clamp(s.era, 0, 4)];
   const next = ERAS[clamp(s.era + 1, 0, 4)];
   const maxed = s.era >= 4;
 
-  const cy = 108 + sy;
-  txt(ctx, era.title, W / 2, cy, 24, C.ink, 'center', '700');
-  txt(ctx, 'Difficulty x ' + difficultyMult(s) + (maxed ? ' (Max Era)' : ''), W / 2, cy + 28, 13, C.pencilDark, 'center', '600');
+  // --- Scrollable body ---
+  const ctaH = 100;
+  const H = app.layout.h;
+  const navTop = H - NAV_H;
+  const panelY = navTop - ctaH;
+  const bodyH = top + 336 + 14;
+  const sy = beginScroll(ctx, app, bodyH, top, { bottom: panelY });
 
-  // Visual unit -> DNA -> next era unit showcase
-  const yFig = cy + 116;
-  const eraUnits = UNITS.filter(u => u.era === s.era);
-  const nextUnits = UNITS.filter(u => u.era <= Math.min(4, s.era + 1));
-  const curU = eraUnits[0] || UNITS[0];
-  const nxtU = maxed ? curU : (nextUnits.filter(u => u.era === s.era + 1)[0] || curU);
+  // Era title block
+  display(ctx, era.title, 18, top + 28 + sy, 34, C.ink, { align: 'left', spacing: 1 });
+  inkBox(ctx, 18, top + 48 + sy, 104, 22, { fill: C.vermilionTint, border: C.vermilion, lw: 1.6, r: 11 });
+  txt(ctx, 'DIFFICULTY ×' + difficultyMult(s), 70, top + 59.5 + sy, 10.5, C.vermilionInk, 'center', '700');
 
-  drawStickman(ctx, 64, yFig, {
-    color: C.blue, size: 1.2, facing: 1, weapon: curU.weapon, action: 'attack', attacking: true, attackT: 0.42, time: app.time, seed: 21, accent: curU.accent
-  });
-  drawNavIcon(ctx, 'mobs', 180, yFig - 44, 34, C.blue);
-  for (const ax of [106, 202]) {
-    line(ctx, ax, yFig - 44, ax + 32, yFig - 44, C.blue, 2.2, ax, 0.2);
-    poly(ctx, [[ax + 26, yFig - 49], [ax + 33, yFig - 44], [ax + 26, yFig - 39]], C.blue, 2, ax + 1, 0);
+  // Era pips 1..5
+  for (let i = 0; i < 5; i++) {
+    const px = 18 + i * 22, py = top + 82 + sy;
+    const done = i < s.era, cur = i === s.era;
+    fillCircle(ctx, px + 7, py + 7, cur ? 7 : 5.5, cur ? C.vermilion : (done ? C.ink : C.surfaceAlt));
+    ctx.strokeStyle = C.border;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(px + 7, py + 7, cur ? 7 : 5.5, 0, Math.PI * 2);
+    ctx.stroke();
   }
-  drawStickman(ctx, 296, yFig, {
-    color: maxed ? C.blue : (ERAS[Math.min(4, s.era + 1)].enemyColor || C.blue), size: 1.2, facing: -1,
-    weapon: nxtU.weapon, flying: !!nxtU.flying, action: 'attack', attacking: true, attackT: 0.42, time: app.time, seed: 22
-  });
-  txt(ctx, era.name, 64, yFig + 20, 11, C.ink, 'center', '600');
-  txt(ctx, maxed ? era.name : next.name, 296, yFig + 20, 11, C.ink, 'center', '600');
-  txt(ctx, 'Unlock stronger era warriors and multiply power!', W / 2, yFig + 58, 11, C.ink, 'center', '600');
-  txt(ctx, 'Coins, base upgrades and cards reset to the new era.', W / 2, yFig + 76, 10, C.pencilDark, 'center', '600');
+  txt(ctx, 'ERA ' + (s.era + 1) + ' / 5', W - 18, top + 89 + sy, 11, C.inkMuted, 'right', '700');
 
+  // Showcase stage: two units facing each other with DNA arrow between
+  const stageY = top + 128 + sy;
+  inkBox(ctx, 12, stageY, W - 24, 176, { fill: C.surface, border: C.border, lw: 2.2, r: 14, shadow: [4, 4, C.shadow] });
+  const eraUnits = UNITS.filter(u => u.era === s.era);
+  const nextUnits = UNITS.filter(u => u.era === s.era + 1);
+  const curU = eraUnits[0] || UNITS[0];
+  const nxtU = maxed ? curU : (nextUnits[0] || curU);
+  const yFig = stageY + 126;
+
+  // Left: current era unit on a paper tile
+  inkBox(ctx, 26, stageY + 16, 120, 120, { fill: C.brandTint, border: C.border, lw: 1.8, r: 10 });
+  ctx.save();
+  roundRectPath(ctx, 28, stageY + 18, 116, 116, 8);
+  ctx.clip();
+  drawStickman(ctx, 82, yFig - 6, {
+    color: C.unitBlue, size: 1.15, facing: 1, weapon: curU.weapon, action: 'attack', attacking: true, attackT: 0.42, time: app.time, seed: 21, accent: curU.accent, accentTail: curU.accentTail, shield: curU.shield || curU.weapon === 'sword'
+  });
+  ctx.restore();
+
+  // Right: next era unit
+  inkBox(ctx, W - 146, stageY + 16, 120, 120, { fill: maxed ? C.surfaceAlt : C.vermilionTint, border: C.border, lw: 1.8, r: 10 });
+  ctx.save();
+  roundRectPath(ctx, W - 144, stageY + 18, 116, 116, 8);
+  ctx.clip();
+  drawStickman(ctx, W - 86, yFig - 6, {
+    color: maxed ? C.inkMuted : C.vermilion, size: 1.15, facing: -1, weapon: nxtU.weapon, flying: !!nxtU.flying, action: 'attack', attacking: true, attackT: 0.42, time: app.time, seed: 22, accent: nxtU.accent, accentTail: nxtU.accentTail, shield: nxtU.shield || nxtU.weapon === 'sword'
+  });
+  ctx.restore();
+
+  // Center: DNA / arrow
+  drawNavIcon(ctx, 'mobs', W / 2, stageY + 66, 34, C.brand);
+  line(ctx, W / 2 - 26, stageY + 98, W / 2 + 26, stageY + 98, C.brand, 2.4, 640, 0);
+  poly(ctx, [[W / 2 + 18, stageY + 92], [W / 2 + 27, stageY + 98], [W / 2 + 18, stageY + 104]], C.brand, 2.4, 641, 0);
+
+  txt(ctx, era.name, 86, stageY + 152, 11.5, C.ink, 'center', '700');
+  txt(ctx, maxed ? 'MAX ERA' : next.name, W - 86, stageY + 152, 11.5, maxed ? C.inkMuted : C.vermilionInk, 'center', '700');
+
+  txt(ctx, 'Unlock stronger era warriors and multiply power!', W / 2, stageY + 194, 11, C.inkSoft, 'center', '600');
+  txt(ctx, 'Coins, base upgrades and cards reset to the new era.', W / 2, stageY + 212, 11, C.inkMuted, 'center', '600');
+
+  endScroll(ctx, app);
+
+  // --- Sticky CTA panel above the nav bar ---
+  ctx.fillStyle = C.surfaceAlt;
+  ctx.fillRect(0, panelY, W, ctaH);
+  ctx.fillStyle = C.border;
+  ctx.fillRect(0, panelY, W, 2);
+
+  ui.pushLayer('chrome');
   if (maxed) {
-    blueButton(ctx, ui, 'evo:max', 88, yFig + 104, 184, 44, 'MAX EVOLUTION', { size: 15, disabled: true, fill: C.purple, border: C.purpleDark });
-    txt(ctx, 'Endless difficulty: x' + difficultyMult(s), W / 2, yFig + 168, 11, C.pencilDark, 'center', '600');
+    inkButton(ctx, ui, 'evo:max', 40, panelY + 12, W - 80, 44, 'MAX EVOLUTION', {
+      size: 16, disabled: true, fill: C.surfaceAlt, color: C.inkMuted, border: C.line, shadow: false
+    });
+    txt(ctx, 'Endless difficulty: ×' + difficultyMult(s), W / 2, panelY + 78, 11.5, C.inkMuted, 'center', '600');
   } else {
     const cost = evolveCost(s);
-    costButton(ctx, ui, 'evo:go', 88, yFig + 104, 184, 44, { cost, size: 17, affordable: s.coins >= cost });
+    costButton(ctx, ui, 'evo:go', 40, panelY + 12, W - 80, 44, {
+      cost, size: 18, affordable: s.coins >= cost, r: 14
+    });
+    txt(ctx, 'Evolve to ' + next.name + '  •  power ×' + difficultyMult({ evolution: s.evolution + 1 }).toFixed(2), W / 2, panelY + 80, 11.5, C.inkMuted, 'center', '600');
   }
+  ui.popLayer();
 }
 
 /*
@@ -4477,11 +5302,12 @@ function performEvolution(app) {
 "src/screens/cards.js": function(__exports, __require) {
   'use strict';
   const { COLORS: C, W, CARD_DEFS, CARD_BY_ID, CARD_MAX, SLOT_UNLOCK_COSTS } = __require("src/core/data.js");
-  const { roundRectPath, sketchRoundRect, txt, line } = __require("src/render/primitives.js");
+  const { roundRectPath, txt, display, inkBox, line, fillCircle, eyebrow } = __require("src/render/primitives.js");
   const { iconGem, drawCardIcon } = __require("src/render/icons.js");
-  const { panel, drawHeader, blueButton, costButton, gemUpgradeButton } = __require("src/render/widgets.js");
+  const { drawHeader, costButton, inkButton, sectionLabel } = __require("src/render/widgets.js");
   const { beginScroll, endScroll, drawScreenFooter } = __require("src/screens/common.js");
-/* Stat cards collection, equip slots and upgrades screen. */
+/* Stat cards collection: equipped loadout, selected-card detail sheet and card grid.
+   Ink & Paper Zine: paper cards with ink frames, tinted icon medallions, hard offset shadows. */
 
 
 
@@ -4490,127 +5316,194 @@ function performEvolution(app) {
 
 const CARD_UNLOCK_COST = 50;
 
+/* Per-card accent tints for icon medallions (falls back to brand tint). */
+const CARD_TINT = {
+  health: { light: '#E3EAFC', dark: '#233154', ink: '#1B43B8' },
+  damage: { light: '#FBE7E1', dark: '#3E2422', ink: '#A92215' },
+  speed: { light: '#FBF0CC', dark: '#3B311A', ink: '#7A5000' },
+  meat: { light: '#FBE7E1', dark: '#3E2422', ink: '#A92215' },
+  coins: { light: '#FBF0CC', dark: '#3B311A', ink: '#7A5000' },
+  crit: { light: '#F1E7FC', dark: '#322445', ink: '#5B21B6' },
+  armor: { light: '#E1F2E4', dark: '#1D3A27', ink: '#186333' },
+  power: { light: '#E3EAFC', dark: '#233154', ink: '#1B43B8' }
+};
+function tintFor(id) {
+  const t = CARD_TINT[id] || CARD_TINT.health;
+  return C.name === 'dark' ? t.dark : t.light;
+}
+function inkFor(id) {
+  const t = CARD_TINT[id] || CARD_TINT.health;
+  return C.name === 'dark' ? C.gemInk : t.ink;
+}
+
 function renderCards(ctx, app) {
   const { ui, save: s } = app;
   drawHeader(ctx, ui, 'Cards', { back: true, gems: s.gems, coins: s.coins });
 
-  const sy = beginScroll(ctx, app, 692);
+  const top = 64;
+  const sy = beginScroll(ctx, app, 790, top);
 
-  // --- Four equipment slots ---
+  sectionLabel(ctx, 'EQUIPPED  ' + s.slots.slice(0, s.slotUnlocks).filter(Boolean).length + '/' + s.slotUnlocks, 18, top + 16 + sy, { color: C.inkMuted });
+
+  // --- Equipment slots ---
   for (let i = 0; i < 4; i++) {
-    const x = 18 + i * 86, y = 52 + sy, size = 70;
+    const x = 18 + i * 83, y = top + 28 + sy, size = 74;
     const unlocked = i < s.slotUnlocks;
 
     if (!unlocked) {
       const canUnlockNow = i === s.slotUnlocks; // sequential unlock only
       const cost = SLOT_UNLOCK_COSTS[i];
-      ctx.fillStyle = '#F7F3E6';
-      roundRectPath(ctx, x, y, size, size, 7);
-      ctx.fill();
-      txt(ctx, 'SLOT ' + (i + 1), x + size / 2, y + 18, 9, '#B09055', 'center', '700');
-      drawCardIcon(ctx, 'up', x + size / 2, y + 34, 18, canUnlockNow ? '#D9B87A' : C.grey);
-      iconGem(ctx, x + 22, y + 55, 6.5);
-      txt(ctx, String(cost), x + 31, y + 55, 11, canUnlockNow ? C.red : C.grey, 'left', '700');
-      if (canUnlockNow) ui.region('cards:slotUnlock', x, y, size, size, i);
+      inkBox(ctx, x, y, size, size, {
+        fill: C.surfaceAlt, border: C.line, lw: 1.8, r: 12,
+        dashed: canUnlockNow ? null : [4, 4], shadow: null
+      });
+      txt(ctx, 'SLOT ' + (i + 1), x + size / 2, y + 16, 9, C.inkMuted, 'center', '700');
+      drawCardIcon(ctx, 'up', x + size / 2, y + 34, 18, canUnlockNow ? C.goldInk : C.inkMuted);
+      iconGem(ctx, x + 18, y + 56, 6.5);
+      txt(ctx, String(cost), x + 27, y + 56.5, 11.5, canUnlockNow ? C.gemInk : C.inkMuted, 'left', '700');
+      if (canUnlockNow) {
+        inkBox(ctx, x, y, size, size, { border: C.gem, lw: 2.2, r: 12, shadow: [2, 2, C.shadow] });
+        ui.region('cards:slotUnlock', x, y, size, size, i);
+      }
       continue;
     }
 
     const cid = s.slots[i];
-    ctx.fillStyle = cid ? '#FFFFFF' : '#F7F9FC';
-    roundRectPath(ctx, x, y, size, size, 7);
-    ctx.fill();
-
     if (!cid) {
-      sketchRoundRect(ctx, x, y, size, size, 7, C.blueSoft, 1.6, null, 1200 + i, 0.4);
-      txt(ctx, 'EMPTY', x + size / 2, y + size / 2, 10, C.blueSoft, 'center', '700');
+      inkBox(ctx, x, y, size, size, { fill: C.surface, border: C.line, lw: 1.8, r: 12, dashed: [5, 4] });
+      txt(ctx, 'EMPTY', x + size / 2, y + size / 2, 10, C.inkMuted, 'center', '700');
       continue;
     }
 
     const def = CARD_BY_ID[cid];
-    sketchRoundRect(ctx, x, y, size, size, 7, C.blue, 2.2, null, 1200 + i, 0.4);
-    drawCardIcon(ctx, def.icon, x + size / 2, y + 34, 36, def.color);
-    txt(ctx, 'Lv ' + (s.cards[cid] ? s.cards[cid].level : 1), x + size / 2, y + 61, 9, C.blue, 'center', '700');
+    const lvl = s.cards[cid] ? s.cards[cid].level : 1;
+    inkBox(ctx, x, y, size, size, { fill: C.surface, border: C.border, lw: 2.2, r: 12, shadow: [3, 3, C.shadow] });
+    fillCircle(ctx, x + size / 2, y + 32, 18, tintFor(def.id));
+    drawCardIcon(ctx, def.icon, x + size / 2, y + 32, 26, inkFor(def.id));
+    txt(ctx, def.name, x + size / 2, y + 57, 8.5, C.ink, 'center', '700');
+    txt(ctx, 'Lv ' + lvl, x + size / 2, y + 68, 9.5, C.inkMuted, 'center', '700');
 
     // Remove X badge (non-overlapping region in the corner)
-    ctx.fillStyle = '#E8F0FF';
+    fillCircle(ctx, x + size - 2, y + 2, 10, C.surface);
+    fillCircle(ctx, x + size - 2, y + 2, 8, C.vermilion);
+    ctx.strokeStyle = C.border;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(x + size - 4, y + 6, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = C.blue;
-    ctx.lineWidth = 1.5;
+    ctx.arc(x + size - 2, y + 2, 8, 0, Math.PI * 2);
     ctx.stroke();
-    line(ctx, x + size - 8, y + 2, x + size, y + 10, C.blue, 1.8, 1211, 0);
-    line(ctx, x + size, y + 2, x + size - 8, y + 10, C.blue, 1.8, 1212, 0);
+    line(ctx, x + size - 5.5, y - 1.5, x + size + 1.5, y + 5.5, C.onVermilion, 1.8, 1211, 0);
+    line(ctx, x + size + 1.5, y - 1.5, x + size - 5.5, y + 5.5, C.onVermilion, 1.8, 1212, 0);
 
-    ui.region('cards:remove', x + size - 22, y, 24, 22, i);
-    ui.region('cards:select', x, y + 22, size - 16, size - 22, cid);
+    ui.region('cards:remove', x + size - 20, y - 8, 26, 24, i);
+    ui.region('cards:select', x, y + 20, size - 14, size - 20, cid);
   }
 
-  // --- Detail panel for selected card ---
+  // --- Detail sheet for selected card ---
   const def = CARD_BY_ID[app.selectedCard] || CARD_DEFS[0];
   const inst = s.cards[def.id] || { owned: false, level: 1 };
-  const py = 136 + sy;
-  panel(ctx, 12, py, W - 24, 104, C.blue, 0.85, '#FFFFFF');
-  txt(ctx, def.name, 24, py + 22, 16, C.blue, 'left', '700');
-  txt(ctx, 'Level ' + inst.level + (inst.level >= CARD_MAX ? ' / MAX' : ' / ' + CARD_MAX), W - 24, py + 22, 11, C.ink, 'right', '700');
-  txt(ctx, def.format(inst.level * def.perLevel), 24, py + 46, 12, C.ink, 'left', '600');
+  const py = top + 112 + sy;
+  inkBox(ctx, 12, py, W - 24, 108, { fill: C.surface, border: C.border, lw: 2.2, r: 14, shadow: [4, 4, C.shadow] });
+  // Icon medallion
+  fillCircle(ctx, 40, py + 32, 20, tintFor(def.id));
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(40, py + 32, 20, 0, Math.PI * 2);
+  ctx.stroke();
+  drawCardIcon(ctx, def.icon, 40, py + 32, 26, inkFor(def.id));
+
+  display(ctx, def.name, 68, py + 24, 20, C.ink, { align: 'left', spacing: 0.8 });
+  txt(ctx, def.format(inst.level * def.perLevel), 68, py + 45, 12, C.inkSoft, 'left', '600');
+  txt(ctx, 'LEVEL ' + inst.level + (inst.level >= CARD_MAX ? ' / MAX' : ' / ' + CARD_MAX), W - 24, py + 22, 10.5, C.inkMuted, 'right', '700');
+
+  // Level progress bar
+  const barX = 68, barW = W - 24 - 68 - 16;
+  // (bar sits under the stat line)
+  ctx.fillStyle = C.surfaceAlt;
+  roundRectPath(ctx, barX, py + 56, barW, 6, 3);
+  ctx.fill();
+  ctx.fillStyle = C.brand;
+  roundRectPath(ctx, barX, py + 56, Math.max(3, barW * (inst.level / CARD_MAX)), 6, 3);
+  ctx.fill();
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 1.2;
+  roundRectPath(ctx, barX, py + 56, barW, 6, 3);
+  ctx.stroke();
 
   if (!inst.owned) {
-    txt(ctx, 'Unlock this card to equip its bonus in battle.', 24, py + 68, 10, C.pencilDark, 'left', '600');
-    costButton(ctx, ui, 'cards:unlock', W - 110, py + 62, 92, 32, { currency: 'gem', cost: CARD_UNLOCK_COST, data: def.id, size: 12 });
+    txt(ctx, 'Unlock to equip this bonus', 22, py + 82, 11, C.inkMuted, 'left', '600');
+    costButton(ctx, ui, 'cards:unlock', W - 112, py + 68, 94, 30, { currency: 'gem', cost: CARD_UNLOCK_COST, data: def.id, size: 12 });
   } else if (inst.level >= CARD_MAX) {
-    txt(ctx, 'Maximum level reached', 24, py + 68, 10, C.green, 'left', '700');
-    blueButton(ctx, ui, 'cards:maxBadge', W - 110, py + 62, 92, 32, 'MAX LEVEL', { size: 11, disabled: true, fill: C.grey, border: C.pencilDark });
+    txt(ctx, 'Maximum level reached', 22, py + 82, 11, C.greenInk, 'left', '700');
+    inkButton(ctx, ui, 'cards:maxBadge', W - 112, py + 68, 94, 30, 'MAX LEVEL', {
+      size: 10.5, disabled: true, fill: C.surfaceAlt, color: C.inkMuted, border: C.line, shadow: false
+    });
   } else {
     const nextVal = (inst.level + 1) * def.perLevel;
-    txt(ctx, 'Next: ' + def.format(nextVal), 24, py + 68, 10, C.green, 'left', '700');
+    txt(ctx, 'Next: ' + def.format(nextVal), 22, py + 82, 11, C.greenInk, 'left', '700');
     const upCost = inst.level * 20;
-    gemUpgradeButton(ctx, ui, 'cards:upgrade', W - 110, py + 62, 94, 32, upCost, false);
+    costButton(ctx, ui, 'cards:upgrade', W - 112, py + 68, 94, 30, {
+      currency: 'gem', cost: upCost, affordable: s.gems >= upCost, size: 12
+    });
   }
 
   // --- Card grid ---
+  sectionLabel(ctx, 'ALL CARDS', 18, py + 134, { color: C.inkMuted, lineW: W - 36 });
   CARD_DEFS.forEach((c, i) => {
     const col = i % 3, row = Math.floor(i / 3);
-    const x = 18 + col * 112, y = 256 + row * 152 + sy;
-    const cw = 96, ch = 88;
+    const x = 14 + col * 112, y = py + 148 + row * 150;
+    const cw = 104, ch = 132;
     const ci = s.cards[c.id] || { owned: false, level: 1 };
     const equipped = s.slots.indexOf(c.id) >= 0 && s.slots.indexOf(c.id) < s.slotUnlocks;
     const selected = app.selectedCard === c.id;
 
-    ctx.fillStyle = ci.owned ? '#FFFFFF' : '#EFF2F6';
-    roundRectPath(ctx, x, y, cw, ch, 7);
-    ctx.fill();
+    inkBox(ctx, x, y, cw, ch, {
+      fill: ci.owned ? C.surface : C.surfaceAlt,
+      border: selected ? C.brand : (ci.owned ? C.border : C.line),
+      lw: selected ? 2.8 : 1.8,
+      r: 12,
+      shadow: ci.owned ? [2.5, 3, C.shadow] : null
+    });
+
     if (ci.owned) {
-      sketchRoundRect(ctx, x, y, cw, ch, 7, selected ? C.blueDark : C.blue, selected ? 3 : 1.8, null, 1240 + i, 0.4);
-      drawCardIcon(ctx, c.icon, x + cw / 2, y + 36, 42, c.color);
-      txt(ctx, c.name, x + cw / 2, y + 74, c.name.length > 10 ? 7 : 8, C.ink, 'center', '700');
-      txt(ctx, 'Lv ' + ci.level, x + 12, y + 12, 9, C.blue, 'left', '700');
+      fillCircle(ctx, x + cw / 2, y + 40, 24, tintFor(c.id));
+      drawCardIcon(ctx, c.icon, x + cw / 2, y + 40, 30, inkFor(c.id));
+      txt(ctx, 'Lv ' + ci.level, x + 9, y + 13, 9.5, C.inkMuted, 'left', '700');
+      txt(ctx, c.name, x + cw / 2, y + 76, c.name.length > 10 ? 8.5 : 9.5, C.ink, 'center', '700');
     } else {
-      drawCardIcon(ctx, c.icon, x + cw / 2, y + 40, 38, C.grey);
-      txt(ctx, c.name, x + cw / 2, y + 76, c.name.length > 10 ? 7 : 8, C.grey, 'center', '700');
+      fillCircle(ctx, x + cw / 2, y + 40, 24, C.surfaceAlt);
+      drawCardIcon(ctx, c.icon, x + cw / 2, y + 40, 28, C.inkMuted);
+      txt(ctx, c.name, x + cw / 2, y + 76, c.name.length > 10 ? 8.5 : 9.5, C.inkMuted, 'center', '700');
     }
 
     if (equipped) {
-      // Equipped check badge
-      ctx.fillStyle = C.blue;
+      fillCircle(ctx, x + cw - 10, y + 10, 9, C.brand);
+      ctx.strokeStyle = C.border;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(x + cw - 10, y + 10, 8, 0, Math.PI * 2);
-      ctx.fill();
-      line(ctx, x + cw - 14, y + 10, x + cw - 11, y + 13, '#FFFFFF', 2, 1251, 0);
-      line(ctx, x + cw - 11, y + 13, x + cw - 6, y + 6, '#FFFFFF', 2, 1252, 0);
+      ctx.arc(x + cw - 10, y + 10, 9, 0, Math.PI * 2);
+      ctx.stroke();
+      line(ctx, x + cw - 14, y + 10, x + cw - 11, y + 13, C.onBrand, 2, 1251, 0);
+      line(ctx, x + cw - 11, y + 13, x + cw - 6, y + 6, C.onBrand, 2, 1252, 0);
+    }
 
-      blueButton(ctx, ui, 'cards:unequip', x + 8, y + 96, 80, 26, 'Equipped', {
-        size: 11, data: c.id, fill: C.blueSoft, border: C.blue
+    // Action button inside the card (36px tall for comfortable thumbs)
+    if (equipped) {
+      inkButton(ctx, ui, 'cards:unequip', x + 7, y + 92, cw - 14, 32, 'Equipped', {
+        size: 11.5, data: c.id, fill: C.brand, color: C.onBrand, border: C.border, shadow: [0, 2, C.shadow], r: 9
       });
     } else if (ci.owned) {
-      blueButton(ctx, ui, 'cards:equip', x + 8, y + 96, 80, 26, 'Equip', { size: 12, data: c.id });
+      inkButton(ctx, ui, 'cards:equip', x + 7, y + 92, cw - 14, 32, 'Equip', {
+        size: 12, data: c.id, fill: C.brandTint, color: C.brandInk, border: C.brand, shadow: [0, 2, C.shadow], r: 9
+      });
     } else {
-      costButton(ctx, ui, 'cards:unlock', x + 8, y + 96, 80, 26, {
-        currency: 'gem', cost: CARD_UNLOCK_COST, data: c.id, size: 12
+      costButton(ctx, ui, 'cards:unlock', x + 7, y + 92, cw - 14, 32, {
+        currency: 'gem', cost: CARD_UNLOCK_COST, data: c.id, size: 12, r: 9,
+        affordable: s.gems >= CARD_UNLOCK_COST
       });
     }
-    // Tapping the card art itself selects it (owned) or unlocks it (unowned)
-    if (ci.owned) ui.region('cards:select', x, y, cw, ch, c.id);
+    // Tapping the card art itself selects it (owned)
+    if (ci.owned) ui.region('cards:select', x, y, cw, 88, c.id);
   });
 
   endScroll(ctx, app);
@@ -4621,12 +5514,13 @@ function renderCards(ctx, app) {
 },
 "src/screens/levels.js": function(__exports, __require) {
   'use strict';
-  const { COLORS: C, W } = __require("src/core/data.js");
+  const { COLORS: C, W, HEADER_H, ERAS } = __require("src/core/data.js");
   const { eraForStage } = __require("src/core/save.js");
-  const { roundRectPath, sketchRoundRect, txt } = __require("src/render/primitives.js");
-  const { drawHeader, blueButton } = __require("src/render/widgets.js");
+  const { roundRectPath, txt, display, inkBox, fillCircle } = __require("src/render/primitives.js");
+  const { drawHeader, inkButton, sectionLabel } = __require("src/render/widgets.js");
   const { beginScroll, endScroll, drawScreenFooter } = __require("src/screens/common.js");
-/* Level select screen (stages 1..30). */
+/* Level select screen (stages 1..30).
+   Ink & Paper Zine: era-grouped ledger rows with circular stage stamps. */
 
 
 
@@ -4639,29 +5533,51 @@ function renderLevels(ctx, app) {
   const { ui, save: s } = app;
   drawHeader(ctx, ui, 'Levels', { back: true, gems: s.gems, coins: s.coins });
 
-  const sy = beginScroll(ctx, app, 40 + MAX_LEVEL_STAGE * 54 + 20);
   const maxStage = Math.min(MAX_LEVEL_STAGE, s.stage);
+  const rowH = 52, eraH = 28, top = HEADER_H + 10;
+  const eraCount = Math.min(ERAS.length, Math.ceil(MAX_LEVEL_STAGE / 5));
+  const contentH = top + eraCount * eraH + MAX_LEVEL_STAGE * rowH + 16;
+  const sy = beginScroll(ctx, app, contentH, HEADER_H);
 
+  let y = top + sy;
+  let lastEra = -1;
   for (let st = 1; st <= MAX_LEVEL_STAGE; st++) {
-    const era = eraForStage(st);
-    const y = 50 + (st - 1) * 54 + sy;
+    const eraIdx = ERAS.findIndex(e => e.name === eraForStage(st).name);
+    if (eraIdx !== lastEra) {
+      lastEra = eraIdx;
+      sectionLabel(ctx, ERAS[eraIdx].name, 18, y + eraH / 2, { color: C.inkMuted, lineW: W - 36 });
+      y += eraH;
+    }
+
     const unlocked = st <= maxStage;
     const boss = st % 5 === 0;
     const current = st === app.selectedStage;
+    const x = 12, w = W - 24, h = 46;
+    inkBox(ctx, x, y, w, h, {
+      fill: current ? C.brandTint : C.surface,
+      border: current ? C.brand : C.border, lw: current ? 2.4 : 1.8, r: 11,
+      shadow: unlocked ? [2, 2, C.shadow] : null
+    });
 
-    ctx.fillStyle = current ? '#E6EEFF' : '#FFFFFF';
-    roundRectPath(ctx, 12, y, W - 24, 46, 6);
-    ctx.fill();
-    sketchRoundRect(ctx, 12, y, W - 24, 46, 6, unlocked ? (current ? C.blue : C.pencilDark) : C.grey, 1.5, null, 1300 + st, 0.3);
+    // Stage stamp
+    const cx = x + 27, cy = y + h / 2;
+    fillCircle(ctx, cx, cy, 17, !unlocked ? C.surfaceAlt : (boss ? C.vermilion : (current ? C.brand : C.surfaceAlt)));
+    ctx.strokeStyle = !unlocked ? C.line : C.border;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+    ctx.stroke();
+    display(ctx, String(st), cx, cy + 1, 20, !unlocked ? C.inkMuted : (boss || current ? C.onBrand : C.ink), { spacing: 0 });
 
-    txt(ctx, 'Stage ' + st, 26, y + 16, 13, unlocked ? C.ink : C.grey, 'left', '700');
-    txt(ctx, era.name + (boss ? '  •  BOSS' : ''), 26, y + 34, 10, boss ? C.red : C.pencilDark, 'left', '600');
+    txt(ctx, 'Stage ' + st, x + 54, y + 16, 13.5, unlocked ? C.ink : C.inkMuted, 'left', '700');
+    txt(ctx, boss ? 'BOSS BATTLE' : (current ? 'SELECTED' : 'BATTLE'), x + 54, y + 33, 10, boss ? C.vermilionInk : C.inkMuted, 'left', '700', undefined, 0.8);
 
     if (unlocked) {
-      blueButton(ctx, ui, 'levels:play', W - 92, y + 9, 70, 28, 'PLAY', { size: 11, data: st });
+      inkButton(ctx, ui, 'levels:play', W - 92, y + 9, 70, 28, 'PLAY', { size: 11.5, data: st, fill: current ? C.brand : C.ink, color: current ? C.onBrand : C.paper });
     } else {
-      txt(ctx, 'LOCKED', W - 34, y + 23, 10, C.grey, 'right', '700');
+      txt(ctx, 'LOCKED', W - 26, y + h / 2 + 0.5, 10.5, C.inkMuted, 'right', '700', undefined, 0.8);
     }
+    y += rowH;
   }
 
   endScroll(ctx, app);
@@ -4672,12 +5588,15 @@ function renderLevels(ctx, app) {
 },
 "src/screens/settings.js": function(__exports, __require) {
   'use strict';
-  const { COLORS: C, W } = __require("src/core/data.js");
+  const { COLORS: C, W, HEADER_H } = __require("src/core/data.js");
   const { fmt, difficultyMult } = __require("src/core/save.js");
-  const { txt } = __require("src/render/primitives.js");
-  const { panel, drawHeader, blueButton } = __require("src/render/widgets.js");
+  const { txt, display, inkBox } = __require("src/render/primitives.js");
+  const { drawHeader, inkButton, segmented, toggleSwitch, sectionLabel } = __require("src/render/widgets.js");
   const { beginScroll, endScroll, drawScreenFooter } = __require("src/screens/common.js");
-/* Settings, lifetime statistics and confirmed progress reset. */
+/* Settings, lifetime statistics and confirmed progress reset.
+   Ink & Paper Zine: theme selector, real toggle switches, ledger stats, how-to card.
+   The whole screen is laid out to fit the 600px-tall minimum viewport without
+   scrolling (visible window = 600 - 64 nav = 536 logical px). */
 
 
 
@@ -4685,32 +5604,43 @@ function renderLevels(ctx, app) {
 
 
 const SETTINGS_OPTS = [
-  { key: 'sfx', label: 'Sound Effects' },
-  { key: 'music', label: 'Background Music' },
-  { key: 'shake', label: 'Screen Shake' },
-  { key: 'tutorial', label: 'Battle Hints' },
-  { key: 'reducedMotion', label: 'Reduce Effects Motion' }
+  { key: 'sfx', label: 'Sound Effects', hint: 'Battle blips, coins and hits' },
+  { key: 'music', label: 'Background Music', hint: 'Low ambient loop' },
+  { key: 'shake', label: 'Screen Shake', hint: 'Impact punch on heavy hits' },
+  { key: 'tutorial', label: 'Battle Hints', hint: 'Summon & SUPER reminders' },
+  { key: 'reducedMotion', label: 'Reduce Motion', hint: 'Calmer particles & banners' }
 ];
 
 function renderSettings(ctx, app) {
   const { ui, save: s } = app;
   drawHeader(ctx, ui, 'Settings', { back: true, gems: s.gems, coins: s.coins });
 
-  const sy = beginScroll(ctx, app, 686);
+  const sy = beginScroll(ctx, app, 620, HEADER_H);
+  const top = HEADER_H;
 
-  SETTINGS_OPTS.forEach((o, i) => {
-    const y = 58 + i * 52 + sy;
-    panel(ctx, 14, y, W - 28, 44, C.pencilDark, 0.5, '#FFFFFF');
-    txt(ctx, o.label, 26, y + 22, 12, C.ink, 'left', '700');
-    const on = !!s.settings[o.key];
-    blueButton(ctx, ui, 'settings:toggle', W - 86, y + 8, 62, 28, on ? 'ON' : 'OFF', {
-      size: 12, data: o.key, fill: on ? C.green : C.grey, border: on ? '#2A8A26' : C.pencilDark
-    });
+  // --- Appearance: Day Paper / Ink Night ---
+  sectionLabel(ctx, 'APPEARANCE', 18, top + 14 + sy, { color: C.inkMuted, lineW: W - 36 });
+  const mode = s.settings.theme === 'dark' ? 1 : 0;
+  segmented(ctx, ui, 'settings:theme', 14, top + 26 + sy, W - 28, 38, ['Day Paper', 'Ink Night'], mode, {
+    data: ['light', 'dark'], size: 12.5, activeFill: C.ink, activeColor: C.paper
   });
 
-  const y = 330 + sy;
-  panel(ctx, 14, y, W - 28, 168, C.blue, 0.8, '#FFFFFF');
-  txt(ctx, 'Your Progress', 26, y + 22, 14, C.blue, 'left', '700');
+  // --- Gameplay toggles ---
+  sectionLabel(ctx, 'GAMEPLAY & AUDIO', 18, top + 86 + sy, { color: C.inkMuted, lineW: W - 36 });
+  SETTINGS_OPTS.forEach((o, i) => {
+    const y = top + 98 + i * 42 + sy;
+    inkBox(ctx, 12, y, W - 24, 36, { fill: C.surface, border: C.border, lw: 1.8, r: 10 });
+    txt(ctx, o.label, 24, y + 18, 12.5, C.ink, 'left', '700');
+    const on = !!s.settings[o.key];
+    toggleSwitch(ctx, ui, 'settings:toggle', W - 62, y + 6, on, { data: o.key, w: 40, h: 24 });
+    // generous 44px+ hit area around the switch
+    ui.region('settings:toggle', W - 86, y, 74, 36, o.key);
+  });
+
+  // --- Stats ledger ---
+  const py = top + 318 + sy;
+  inkBox(ctx, 12, py, W - 24, 122, { fill: C.surface, border: C.border, lw: 2, r: 12, shadow: [3, 3, C.shadow] });
+  display(ctx, 'Your Progress', 24, py + 17, 18, C.ink, { align: 'left', spacing: 0.8 });
   const rows = [
     ['Coins Collected', fmt(s.stats.coinsCollected)],
     ['Battles Won', String(s.stats.wins)],
@@ -4719,19 +5649,21 @@ function renderSettings(ctx, app) {
     ['Evolution Level', s.evolution + ' (x' + difficultyMult(s) + ')']
   ];
   rows.forEach((r, i) => {
-    txt(ctx, r[0], 26, y + 48 + i * 24, 11, C.pencilDark, 'left', '600');
-    txt(ctx, r[1], W - 26, y + 48 + i * 24, 11, C.ink, 'right', '700');
+    const ry = py + 42 + i * 16;
+    txt(ctx, r[0], 24, ry, 11, C.inkMuted, 'left', '600');
+    txt(ctx, r[1], W - 24, ry, 11, C.ink, 'right', '700');
   });
 
-  const hy = 510 + sy;
-  panel(ctx, 14, hy, W - 28, 106, C.blue, 0.8, '#FFFFFF');
-  txt(ctx, 'How to Play', 26, hy + 20, 14, C.blue, 'left', '700');
-  txt(ctx, 'Drag the battlefield to look around. Tap warrior', 26, hy + 44, 11, C.ink, 'left', '600');
-  txt(ctx, 'cards below the field to spend Meat and summon.', 26, hy + 63, 11, C.ink, 'left', '600');
-  txt(ctx, 'Charge SUPER for powers. Destroy the enemy base!', 26, hy + 82, 11, C.ink, 'left', '600');
+  // --- How to play ---
+  const hy = top + 450 + sy;
+  inkBox(ctx, 12, hy, W - 24, 74, { fill: C.brandTint, border: C.border, lw: 2, r: 12 });
+  display(ctx, 'How to Play', 24, hy + 16, 17, C.brandInk, { align: 'left', spacing: 0.8 });
+  txt(ctx, 'Drag the battlefield to look around. Tap warrior', 24, hy + 37, 11, C.ink, 'left', '600');
+  txt(ctx, 'cards below the field to spend Meat and summon.', 24, hy + 52, 11, C.ink, 'left', '600');
+  txt(ctx, 'Charge SUPER for powers. Destroy the enemy base!', 24, hy + 67, 11, C.ink, 'left', '600');
 
-  blueButton(ctx, ui, 'settings:reset', 88, 634 + sy, 184, 34, 'RESET PROGRESS', {
-    size: 12, fill: C.red, border: '#A82B1E'
+  inkButton(ctx, ui, 'settings:reset', 88, top + 536 + sy, 184, 38, 'RESET PROGRESS', {
+    size: 12.5, fill: C.vermilion, color: C.onVermilion
   });
 
   endScroll(ctx, app);
@@ -4744,10 +5676,10 @@ function renderSettings(ctx, app) {
   'use strict';
   const { COLORS: C, W } = __require("src/core/data.js");
   const { fmt } = __require("src/core/save.js");
-  const { roundRectPath, txt } = __require("src/render/primitives.js");
+  const { roundRectPath, txt, display, inkBox, sticker, fillCircle } = __require("src/render/primitives.js");
   const { iconCoin, iconGem } = __require("src/render/icons.js");
-  const { panel, blueButton } = __require("src/render/widgets.js");
-/* Result overlay, modal dialog and toast notifications.
+  const { inkButton } = __require("src/render/widgets.js");
+/* Result overlay, modal dialog and toast notifications (Ink & Paper Zine).
    Result and modal regions live in the 'modal' layer so taps can NEVER fall
    through to buttons on the battlefield or menus underneath. */
 
@@ -4761,37 +5693,61 @@ function renderResultOverlay(ctx, app) {
   const { ui } = app;
   ui.pushLayer('modal');
 
-  ctx.fillStyle = 'rgba(12,40,48,0.55)';
+  ctx.fillStyle = C.scrim;
   ctx.fillRect(0, 0, W, app.layout.h);
   ui.region('overlay:block', 0, 0, W, app.layout.h); // swallow taps on dimmed backdrop
 
-  const y = Math.round((app.layout.h - 326) * 0.46);
-  ctx.fillStyle = '#FFFFFF';
-  roundRectPath(ctx, 24, y, W - 48, 326, 12);
-  ctx.fill();
-  panel(ctx, 24, y, W - 48, 326, C.blue, 0.9);
+  const pw = W - 44, ph = 348;
+  const y = Math.round((app.layout.h - ph) * 0.44);
+  const px = 22;
+  // Paper sticker sheet with hard offset shadow
+  inkBox(ctx, px, y, pw, ph, { fill: C.surface, border: C.border, lw: 2.6, r: 16, shadow: [5, 6, C.shadow] });
 
-  txt(ctx, r.win ? 'VICTORY!' : 'DEFEAT', W / 2, y + 42, 28, r.win ? C.blue : C.red, 'center', '700');
-  txt(ctx, 'Stage ' + r.stage, W / 2, y + 74, 13, C.pencilDark, 'center', '600');
+  // Victory burst behind the title (vermilion) or defeat cross (ink)
+  const cx = W / 2;
+  if (r.win) {
+    fillCircle(ctx, cx, y + 46, 44, C.vermilionTint);
+    ctx.strokeStyle = C.vermilion;
+    ctx.lineWidth = 2.4;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const r0 = 40, r1 = i % 2 === 0 ? 54 : 48;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, y + 46 + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a) * r1, y + 46 + Math.sin(a) * r1);
+      ctx.stroke();
+    }
+  }
+  display(ctx, r.win ? 'VICTORY!' : 'DEFEAT', cx, y + 48, 46, r.win ? C.vermilion : C.ink, {
+    align: 'center', spacing: 1.2
+  });
+  display(ctx, 'STAGE ' + r.stage, cx, y + 88, 16, C.inkSoft, { align: 'center', spacing: 1 });
 
-  iconCoin(ctx, 118, y + 126, 15);
-  txt(ctx, '+' + fmt(r.reward), 142, y + 126, 20, C.goldDark, 'left', '700');
+  // Reward plate
+  inkBox(ctx, px + 24, y + 108, pw - 48, r.gems > 0 ? 72 : 56, { fill: C.goldTint, border: C.goldDark, lw: 2, r: 12 });
+  const gy = r.gems > 0 ? y + 128 : y + 136;
+  iconCoin(ctx, cx - 44, gy, 15);
+  txt(ctx, '+' + fmt(r.reward), cx - 22, gy + 1, 24, C.goldInk, 'left', '700');
   if (r.gems > 0) {
-    iconGem(ctx, 140, y + 160, 12);
-    txt(ctx, '+' + r.gems, 158, y + 160, 16, C.purple, 'left', '700');
+    iconGem(ctx, cx - 44, y + 160, 11);
+    txt(ctx, '+' + r.gems + ' gems', cx - 26, y + 160.5, 15, C.gemInk, 'left', '700');
   }
 
   const dblLabel = r.doubled ? 'REWARD DOUBLED!' : (r.spinning ? 'SPINNING...' : 'DOUBLE REWARD');
-  blueButton(ctx, ui, 'result:double', 64, y + 188, W - 128, 40, dblLabel, {
-    size: 14, disabled: r.doubled || r.spinning,
-    fill: r.doubled ? C.green : C.purple, border: r.doubled ? '#2A8A26' : C.purpleDark
+  inkButton(ctx, ui, 'result:double', 56, y + 198, W - 112, 44, dblLabel, {
+    size: 15,
+    disabled: r.doubled || r.spinning,
+    fill: r.doubled ? C.green : C.gem,
+    color: r.doubled ? C.onGreen : C.onGem,
+    border: C.border,
+    shadow: [0, 4, C.shadow]
   });
 
-  blueButton(ctx, ui, 'result:next', 64, y + 242, W - 128, 36, r.win ? 'NEXT STAGE' : 'RETRY', {
-    size: 14, fill: C.equipBlue, border: C.blueDark
+  inkButton(ctx, ui, 'result:next', 56, y + 254, W - 112, 44, r.win ? 'NEXT STAGE' : 'RETRY', {
+    size: 15, fill: C.brand, color: C.onBrand, border: C.border, shadow: [0, 4, C.shadow]
   });
-  blueButton(ctx, ui, 'result:menu', 64, y + 286, W - 128, 30, 'MENU', {
-    size: 12, fill: C.teal, border: C.tealDark
+  inkButton(ctx, ui, 'result:menu', 56, y + 306, W - 112, 32, 'MENU', {
+    size: 12, fill: C.surfaceAlt, color: C.ink, border: C.border, shadow: [0, 2, C.shadow]
   });
 
   ui.popLayer();
@@ -4803,29 +5759,32 @@ function renderModalOverlay(ctx, app) {
   const { ui } = app;
   ui.pushLayer('modal');
 
-  ctx.fillStyle = 'rgba(10,30,40,0.6)';
+  ctx.fillStyle = C.scrim;
   ctx.fillRect(0, 0, W, app.layout.h);
   ui.region('overlay:block', 0, 0, W, app.layout.h); // swallow backdrop taps (modal also blocks result screen)
 
-  const my = Math.round((app.layout.h - 210) * 0.5);
-  ctx.fillStyle = '#FFFFFF';
-  roundRectPath(ctx, 28, my, W - 56, 210, 12);
-  ctx.fill();
-  panel(ctx, 28, my, W - 56, 210, C.blue, 0.9);
+  const ph = 232;
+  const my = Math.round((app.layout.h - ph) * 0.5);
+  inkBox(ctx, 24, my, W - 48, ph, { fill: C.surface, border: C.border, lw: 2.6, r: 16, shadow: [5, 6, C.shadow] });
 
-  txt(ctx, m.title, W / 2, my + 36, 20, C.blue, 'center', '700');
+  display(ctx, m.title, W / 2, my + 38, 28, C.brandInk, { align: 'center', spacing: 1 });
   const lines = String(m.text).split('\n');
-  lines.forEach((ln, i) => txt(ctx, ln, W / 2, my + 76 + i * 22, 11, C.ink, 'center', '600'));
+  lines.forEach((ln, i) => txt(ctx, ln, W / 2, my + 80 + i * 22, 12.5, C.inkSoft, 'center', '600'));
 
   const count = m.buttons.length;
-  const bw = Math.min(134, (W - 84 - (count - 1) * 8) / count);
-  const totalW = count * bw + (count - 1) * 8;
+  const bw = Math.min(136, (W - 84 - (count - 1) * 10) / count);
+  const totalW = count * bw + (count - 1) * 10;
   const startX = (W - totalW) / 2;
 
   m.buttons.forEach((btn, i) => {
-    const bx = startX + i * (bw + 8);
-    blueButton(ctx, ui, 'modal:btn', bx, my + 160, bw, 34, btn.label, {
-      size: 12, data: i, fill: i === 0 ? C.grey : C.equipBlue, border: i === 0 ? C.pencilDark : C.blueDark
+    const bx = startX + i * (bw + 10);
+    const primary = i > 0;
+    inkButton(ctx, ui, 'modal:btn', bx, my + 176, bw, 42, btn.label, {
+      size: 13, data: i,
+      fill: primary ? C.brand : C.surfaceAlt,
+      color: primary ? C.onBrand : C.ink,
+      border: C.border,
+      shadow: [0, 3, C.shadow]
     });
   });
 
@@ -4838,10 +5797,9 @@ function renderToast(ctx, app) {
   const alpha = Math.min(1, t.life * 2.5);
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.fillStyle = '#253544';
-  roundRectPath(ctx, 24, app.layout.h - 152, W - 48, 32, 10);
-  ctx.fill();
-  txt(ctx, t.text, W / 2, app.layout.h - 136, 11, '#FFFFFF', 'center', '700');
+  const ty = app.layout.h - 64 - 48;
+  inkBox(ctx, 28, ty, W - 56, 36, { fill: C.ink, border: C.border, lw: 2, r: 18, shadow: [0, 3, C.shadow] });
+  txt(ctx, t.text, W / 2, ty + 18.5, 12.5, C.paper, 'center', '700');
   ctx.restore();
 }
 
@@ -4852,11 +5810,13 @@ function renderToast(ctx, app) {
   const { WHEEL_PRIZES, CARD_MAX, CARD_BY_ID, UNIT_BY_ID, BASE_UPGRADE_BY_ID, SLOT_UNLOCK_COSTS, WORLD_W, DAILY_DEFS, ERAS } = __require("src/core/data.js");
   const { saveGame, clearSave, defaultSave, todayKey, dayStart, upgradeCost, evolveCost, difficultyMult } = __require("src/core/save.js");
   const { SFX, syncMusic } = __require("src/engine/audio.js");
+  const { setTheme } = __require("src/core/theme.js");
   const { performEvolution } = __require("src/screens/mobs.js");
   const { CARD_UNLOCK_COST } = __require("src/screens/cards.js");
 /* Central action table: maps semantic region IDs to game operations.
    Built once (zero per-frame closures). `r.data` carries parameters such as
    unit IDs, slot indices or tab names. */
+
 
 
 
@@ -5201,6 +6161,13 @@ function createActions(app) {
     },
 
     // Settings
+    'settings:theme': r => {
+      const s = app.save;
+      s.settings.theme = r.data === 'dark' ? 'dark' : 'light';
+      setTheme(s.settings.theme);
+      saveGame(s, app.storage);
+      SFX.click();
+    },
     'settings:toggle': r => {
       const s = app.save;
       const key = r.data;
@@ -5279,8 +6246,10 @@ function createActions(app) {
   const { renderResultOverlay, renderModalOverlay, renderToast } = __require("src/screens/overlays.js");
   const { createActions } = __require("src/screens/actions.js");
   const { SCROLL_SCREENS } = __require("src/screens/common.js");
+  const { setTheme } = __require("src/core/theme.js");
 /* Application controller: owns save data, screen routing, battle instance,
    overlays, pointer/keyboard input, fixed-step loop with render interpolation. */
+
 
 
 
@@ -5311,6 +6280,7 @@ class App {
     this.canvas = canvas;
     this.storage = opts.storage || safeLocalStorage();
     this.save = loadSave(this.storage || undefined);
+    setTheme(this.save.settings.theme);
     this.sfx = SFX;
     this.ui = new UIContext();
     this.actions = createActions(this);
@@ -5682,6 +6652,7 @@ class App {
   const SAVE = __require("src/core/save.js");
   const { BattleSim } = __require("src/battle/sim.js");
   const { solveIK, damp, clamp, lerp } = __require("src/core/math.js");
+  const { setTheme, getThemeMode, PALETTES, T, contrastRatio } = __require("src/core/theme.js");
 /* Browser entry point: mounts the App and exposes a single documented namespace `window.EOD`
    for debugging and automated tests (no scattered globals). */
 
@@ -5690,7 +6661,23 @@ class App {
 
 
 
-const VERSION = '2.2.0';
+
+const VERSION = '2.3.0';
+
+function preloadFonts() {
+  if (typeof document === 'undefined' || !document.fonts || !document.fonts.load) return Promise.resolve();
+  const specs = [
+    '400 28px "Bangers"',
+    '500 13px "Space Grotesk"',
+    '600 13px "Space Grotesk"',
+    '700 13px "Space Grotesk"'
+  ];
+  const timeout = new Promise(res => setTimeout(res, 1200));
+  return Promise.race([
+    Promise.all(specs.map(s => document.fonts.load(s).catch(() => null))).then(() => document.fonts.ready),
+    timeout
+  ]);
+}
 
 function boot() {
   const canvas = document.getElementById('game');
@@ -5698,7 +6685,7 @@ function boot() {
   if (!canvas) throw new Error('#game canvas missing from document');
 
   const app = new App(canvas, stage || document.body);
-  app.start();
+  setTheme(app.save.settings.theme);
 
   const api = {
     VERSION,
@@ -5707,17 +6694,21 @@ function boot() {
     saveApi: SAVE,
     BattleSim,
     math: { solveIK, damp, clamp, lerp },
+    theme: { setTheme: m => { app.save.settings.theme = m === 'dark' ? 'dark' : 'light'; setTheme(app.save.settings.theme); return getThemeMode(); }, getMode: getThemeMode, PALETTES, T, contrastRatio },
     createApp: (c, s, opts) => new App(c || canvas, s || stage || document.body, opts)
   };
-
   window.EOD = api;
-  return api;
+
+  return preloadFonts().then(() => {
+    app.start();
+    return api;
+  });
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot, { once: true });
+  document.addEventListener('DOMContentLoaded', () => { boot().catch(err => { throw err; }); }, { once: true });
 } else {
-  boot();
+  boot().catch(err => { throw err; });
 }
 
   Object.assign(__exports, {  });

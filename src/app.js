@@ -22,6 +22,7 @@ import { renderSettings } from './screens/settings.js';
 import { renderResultOverlay, renderModalOverlay, renderToast } from './screens/overlays.js';
 import { createActions } from './screens/actions.js';
 import { SCROLL_SCREENS } from './screens/common.js';
+import { setTheme } from './core/theme.js';
 
 const STEP = 1 / 60;
 
@@ -34,6 +35,7 @@ export class App {
     this.canvas = canvas;
     this.storage = opts.storage || safeLocalStorage();
     this.save = loadSave(this.storage || undefined);
+    setTheme(this.save.settings.theme);
     this.sfx = SFX;
     this.ui = new UIContext();
     this.actions = createActions(this);

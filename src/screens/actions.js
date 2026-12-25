@@ -6,6 +6,7 @@ import {
   saveGame, clearSave, defaultSave, todayKey, dayStart, upgradeCost, evolveCost, difficultyMult
 } from '../core/save.js';
 import { SFX, syncMusic } from '../engine/audio.js';
+import { setTheme } from '../core/theme.js';
 import { performEvolution } from './mobs.js';
 import { CARD_UNLOCK_COST } from './cards.js';
 
@@ -347,6 +348,13 @@ export function createActions(app) {
     },
 
     // Settings
+    'settings:theme': r => {
+      const s = app.save;
+      s.settings.theme = r.data === 'dark' ? 'dark' : 'light';
+      setTheme(s.settings.theme);
+      saveGame(s, app.storage);
+      SFX.click();
+    },
     'settings:toggle': r => {
       const s = app.save;
       const key = r.data;
